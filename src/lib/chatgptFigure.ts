@@ -81,7 +81,7 @@ export const FIGURE_SCRIPT = `
 
 type Fragment = { markup: string; snapshot?: string }
 type ViewBox = [number, number, number, number]
-type Drawing = { viewBox: ViewBox; content: Fragment }
+type Drawing = { viewBox: ViewBox; attributes: string; content: Fragment }
 type PrimaryVector = { vector: DilNode; before: string[]; after: string[] }
 type RenderContext = {
   scope: string
@@ -429,7 +429,7 @@ const REQUIRED_DIMENSIONS: Record<string, readonly string[]> = { rect: ['width',
 const PATH_CHARS = /^[Mm][MmLlHhVvCcSsQqTtAaZzEe\d+.,\s-]*$/
 const PATH_NUMBERS = /[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/gi
 
-function svgAttributes(node: DilNode, scope: SvgScope, inert: boolean): string | undefined {
+function svgAttributes(node: DilNode, scope: SvgScope, inert: boolean, inheritedFill = false) {
   const tag = node.tag
   const p = node.props
   let attributes = ''
@@ -444,7 +444,9 @@ function svgAttributes(node: DilNode, scope: SvgScope, inert: boolean): string |
   const paint = (name: string, value: unknown, fallback?: string) => {
     const key = colorKey(value)
     if (key && own(COLORS, key)) set(`data-dil-${name}`, key)
-    set(name, color(value, name !== 'stop-color') ?? fallback)
+    const resolved = color(value, name !== 'stop-color') ?? fallback
+    set(name, resolved)
+    return resolved !== undefined
   }
   const id = typeof p.id === 'string' ? scope.ids.get(p.id) : undefined
   if (id?.node === node) set('id', id.id)
@@ -484,14 +486,15 @@ function svgAttributes(node: DilNode, scope: SvgScope, inert: boolean): string |
     paint('stop-color', p.stopColor)
     set('stop-opacity', number(p.stopOpacity, 0, 1))
   }
-  if (tag === 'text' || tag === 'tspan') {
+  if (tag === 'svg' || tag === 'text' || tag === 'tspan') {
     set('font-size', number(p.fontSize, 1, 256))
     set('font-weight', p.fontWeight === 'bold' || p.fontWeight === 'normal' ? p.fontWeight : number(p.fontWeight, 100, 900))
     if (p.textAnchor === 'start' || p.textAnchor === 'middle' || p.textAnchor === 'end') set('text-anchor', p.textAnchor)
     if (p.dominantBaseline === 'middle' || p.dominantBaseline === 'central' || p.dominantBaseline === 'hanging' || p.dominantBaseline === 'alphabetic') set('dominant-baseline', p.dominantBaseline)
   }
   set('transform', transform(p.transform))
-  paint('fill', p.fill, local(p.fill, 'linearGradient', 'radialGradient') ?? (tag === 'text' ? 'currentColor' : undefined))
+  const fill = paint('fill', p.fill, local(p.fill, 'linearGradient', 'radialGradient') ??
+    (tag === 'text' && !inheritedFill ? 'currentColor' : undefined))
   paint('stroke', p.stroke, local(p.stroke, 'linearGradient', 'radialGradient'))
   set('opacity', number(p.opacity, 0, 1))
   set('fill-opacity', number(p.fillOpacity, 0, 1))
@@ -503,10 +506,11 @@ function svgAttributes(node: DilNode, scope: SvgScope, inert: boolean): string |
   if (p.strokeLinejoin === 'round' || p.strokeLinejoin === 'bevel' || p.strokeLinejoin === 'miter') set('stroke-linejoin', p.strokeLinejoin)
   if (p.fillRule === 'nonzero' || p.fillRule === 'evenodd') set('fill-rule', p.fillRule)
   set('clip-path', local(p.clipPath, 'clipPath'))
-  set('marker-start', local(p.markerStart, 'marker'))
-  set('marker-mid', local(p.markerMid, 'marker'))
-  set('marker-end', local(p.markerEnd, 'marker'))
-  return attributes
+  // Markers must not inherit references into their own definitions.
+  set('marker-start', tag === 'defs' ? 'none' : local(p.markerStart, 'marker'))
+  set('marker-mid', tag === 'defs' ? 'none' : local(p.markerMid, 'marker'))
+  set('marker-end', tag === 'defs' ? 'none' : local(p.markerEnd, 'marker'))
+  return { attributes, hasFill: inheritedFill || fill }
 }
 
 function getViewBox(p: Record<string, unknown>): ViewBox | undefined {
@@ -517,7 +521,7 @@ function getViewBox(p: Record<string, unknown>): ViewBox | undefined {
   return w !== undefined && h !== undefined ? [0, 0, w, h] : undefined
 }
 
-function renderSvgChildren(children: DilChild[], context: RenderContext, scope: SvgScope, parent: string, depth: number, hidden: boolean): Fragment {
+function renderSvgChildren(children: DilChild[], context: RenderContext, scope: SvgScope, parent: string, depth: number, hidden: boolean, inheritedFill: boolean): Fragment {
   if (depth > MAX_DEPTH) return EMPTY
   const parts: Fragment[] = []
   const mode = SVG_ELEMENTS[parent].children
@@ -529,15 +533,15 @@ function renderSvgChildren(children: DilChild[], context: RenderContext, scope: 
       continue
     }
     const tag = child.tag
-    if (tag === 'fragment') { parts.push(renderSvgChildren(child.children, context, scope, parent, depth + 1, hidden)); continue }
+    if (tag === 'fragment') { parts.push(renderSvgChildren(child.children, context, scope, parent, depth + 1, hidden, inheritedFill)); continue }
     const element = allowedSvgChild(parent, tag)
     if (!element) continue
     const inert = hidden || element.definition === true
-    const attributes = svgAttributes(child, scope, inert)
-    if (attributes === undefined) continue
-    const inner = element.children ? renderSvgChildren(child.children, context, scope, tag, depth + 1, inert) : EMPTY
+    const presentation = svgAttributes(child, scope, inert, inheritedFill)
+    if (!presentation) continue
+    const inner = element.children ? renderSvgChildren(child.children, context, scope, tag, depth + 1, inert, presentation.hasFill) : EMPTY
     if (!inert && element.geometry && (tag !== 'text' || inner.markup)) scope.shapes += 1
-    parts.push(wrap(inner, `<${tag}${attributes}>`, `</${tag}>`))
+    parts.push(wrap(inner, `<${tag}${presentation.attributes}>`, `</${tag}>`))
   }
   return merge(parts)
 }
@@ -546,15 +550,16 @@ function renderSvg(node: DilNode, context: RenderContext, depth: number): Fragme
   const viewBox = getViewBox(node.props)
   if (!viewBox) return EMPTY
   const scope = { ids: scopedIds(node.children, `${context.scope}-v${++context.vectorCount}`), shapes: 0 }
-  const content = renderSvgChildren(node.children, context, scope, 'svg', depth + 1, false)
+  const { attributes, hasFill } = svgAttributes(node, scope, false)!
+  const content = renderSvgChildren(node.children, context, scope, 'svg', depth + 1, false, hasFill)
   if (!scope.shapes) return EMPTY
   context.meaningful = true
-  const drawing = { viewBox, content }
+  const drawing = { viewBox, attributes, content }
   context.drawings.push(drawing)
   if (node === context.primary?.vector) context.drawing = drawing
   const width = dimension(node.props.width)
   const label = string(node.props['aria-label'], 240) ?? context.title
-  return wrap(content, `<svg xmlns="http://www.w3.org/2000/svg" class="dil-vector" role="img"${attr('aria-label', label)}${attr('viewBox', viewBox.join(' '))}${attr('color', FOREGROUND)}${attr('font-family', FONT)}${width ? attr('style', `width:${width}`) : ''}>`, '</svg>')
+  return wrap(content, `<svg xmlns="http://www.w3.org/2000/svg" class="dil-vector" role="img"${attr('aria-label', label)}${attr('viewBox', viewBox.join(' '))}${attr('color', FOREGROUND)}${attr('font-family', FONT)}${attributes}${width ? attr('style', `width:${width}`) : ''}>`, '</svg>')
 }
 
 function labelLines(labels: string[], width: number, size: number) {
@@ -576,10 +581,12 @@ function labelLines(labels: string[], width: number, size: number) {
 function standaloneSvg(drawing: Drawing, title: string, primary?: PrimaryVector) {
   const [x, y, width, height] = drawing.viewBox
   const body = drawing.content.snapshot ?? drawing.content.markup
+  const viewBox = attr('viewBox', drawing.viewBox.join(' '))
+  const drawingAt = (x: number, y: number) => `<svg x="${x}" y="${y}" width="${width}" height="${height}"${viewBox}${drawing.attributes}>${body}</svg>`
   const titleMarkup = `<title>${escape(title)}</title>`
   const common = ` xmlns="http://www.w3.org/2000/svg"${attr('color', FOREGROUND)}${attr('font-family', FONT)}`
   if (!primary || (!primary.before.length && !primary.after.length)) {
-    return `<svg${common}${attr('viewBox', drawing.viewBox.join(' '))}${attr('width', width)}${attr('height', height)}>${titleMarkup}<rect class="dil-svg-paper" x="${x}" y="${y}" width="${width}" height="${height}" fill="${BACKGROUND}"/>${body}</svg>`
+    return `<svg${common}${viewBox}${attr('width', width)}${attr('height', height)}>${titleMarkup}<rect class="dil-svg-paper" x="${x}" y="${y}" width="${width}" height="${height}" fill="${BACKGROUND}"/>${drawingAt(x, y)}</svg>`
   }
   const fullWidth = Math.max(width, 280)
   const size = Math.max(12, Math.min(20, Math.round(fullWidth / 30)))
@@ -590,7 +597,7 @@ function standaloneSvg(drawing: Drawing, title: string, primary?: PrimaryVector)
   const heightAfter = after.length ? after.length * lineHeight + 10 : 0
   const fullHeight = Math.ceil(heightBefore + height + heightAfter)
   const labels = (lines: string[], offset: number) => lines.map((line, i) => `<text class="dil-svg-caption" x="12" y="${(offset + size + 5 + i * lineHeight).toFixed(1)}" font-size="${size}" fill="${MUTED}">${escape(line)}</text>`).join('')
-  return `<svg${common} viewBox="0 0 ${fullWidth} ${fullHeight}" width="${fullWidth}" height="${fullHeight}">${titleMarkup}<rect class="dil-svg-paper" width="${fullWidth}" height="${fullHeight}" fill="${BACKGROUND}"/>${labels(before, 0)}<svg x="${(fullWidth - width) / 2}" y="${heightBefore}" width="${width}" height="${height}" viewBox="${drawing.viewBox.join(' ')}">${body}</svg>${labels(after, heightBefore + height)}</svg>`
+  return `<svg${common} viewBox="0 0 ${fullWidth} ${fullHeight}" width="${fullWidth}" height="${fullHeight}">${titleMarkup}<rect class="dil-svg-paper" width="${fullWidth}" height="${fullHeight}" fill="${BACKGROUND}"/>${labels(before, 0)}${drawingAt((fullWidth - width) / 2, heightBefore)}${labels(after, heightBefore + height)}</svg>`
 }
 
 const MAX_CHART_POINTS = 128
