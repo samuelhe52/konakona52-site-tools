@@ -2,7 +2,6 @@ import { markdownFor, type SharedConversation, type ShareAttachment } from './ch
 import { safeFilename } from './downloads'
 import { createZip, type ZipEntry } from './zip.mjs'
 import type { LoadSnapshotAsset } from './chatgptSnapshot'
-import { visualizationBundle } from './chatgptVisualizations'
 
 export const MAX_ATTACHMENT_BYTES = 12 * 1024 * 1024
 export const MAX_TOTAL_ATTACHMENT_BYTES = 48 * 1024 * 1024
@@ -18,6 +17,7 @@ export async function bundleConversation(
   signal?: AbortSignal,
 ) {
   const encoder = new TextEncoder()
+  const { visualizationBundle } = await import('./chatgptVisualizations')
   const figures = await visualizationBundle(conversation.messages, loadSnapshotAsset, signal)
   const entries: ZipEntry[] = [
     { name: 'conversation.md', data: encoder.encode(markdownFor(conversation, figures.links)) },
