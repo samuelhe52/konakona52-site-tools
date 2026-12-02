@@ -407,7 +407,9 @@ function messageWithFigures(text: string, figures: readonly MarkdownFigure[]): s
     return inserts ? [line, '', inserts.map(link).join('\n\n'), ''] : [line]
   }).join('\n').trimEnd()
   // A truncated fenced block must not consume the export-created links.
-  return unplaced.length ? `${output}${fence ? `\n${fence}` : ''}\n\n### Visualizations\n\n${unplaced.map(link).join('\n\n')}`.trimStart() : output
+  if (!unplaced.length) return output
+  const section = `### Visualizations\n\n${unplaced.map(link).join('\n\n')}`
+  return output ? `${output}${fence ? `\n${fence}` : ''}\n\n${section}` : section
 }
 
 export function markdownFor(
