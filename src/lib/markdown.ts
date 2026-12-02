@@ -8,6 +8,10 @@ const BRACKETED_DISPLAY_MATH = /\\\[\s*([\s\S]*?)\s*\\\]/g
 const PARENTHESIZED_INLINE_MATH = /\\\(\s*([\s\S]*?)\s*\\\)/g
 const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkMath).freeze()
 
+export function parseMarkdown(source: string) {
+  return markdown.parse(source)
+}
+
 function normalizeProse(source: string) {
   return source
     .replace(BRACKETED_DISPLAY_MATH, (_match, expression: string) => `\n$$\n${expression.trim()}\n$$\n`)
@@ -20,7 +24,7 @@ function normalizeProse(source: string) {
  */
 export function normalizeMathDelimiters(source: string) {
   if (!source.includes('\\(') && !source.includes('\\[')) return source
-  const pending: Nodes[] = [markdown.parse(source)]
+  const pending: Nodes[] = [parseMarkdown(source)]
   const parts: string[] = []
   let offset = 0
   while (pending.length) {

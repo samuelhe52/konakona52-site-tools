@@ -1,3 +1,5 @@
+import { parseMarkdown } from './markdown'
+
 export type ShareAttachment = {
   id: string
   name: string
@@ -394,8 +396,24 @@ export function figureInsertions<T extends { after?: string }>(lines: readonly s
 }
 
 function messageWithFigures(text: string, figures: readonly MarkdownFigure[]): string {
-  const lines = text.split('\n')
+  const lines = text.split(/\r\n?|\n/)
   const { placed, unplaced, fence } = figureInsertions(lines, figures)
+  const afterBlock = new Map<number, MarkdownFigure[]>()
+  if (placed.size) {
+    for (const block of parseMarkdown(text).children) {
+      if (!block.position || block.type === 'code') continue
+      const { start, end } = block.position
+      const inserts: MarkdownFigure[] = []
+      for (let line = start.line - 1; line < end.line; line++) {
+        const atLine = placed.get(line)
+        if (!atLine) continue
+        inserts.push(...atLine)
+        placed.delete(line)
+      }
+      if (inserts.length) afterBlock.set(end.line - 1, inserts)
+    }
+    for (const inserts of placed.values()) unplaced.push(...inserts)
+  }
   const link = (figure: MarkdownFigure) => {
     const title = figure.title.replace(/[\\[\]<>`*_~]/g, '\\$&')
     return figure.preview
@@ -403,7 +421,7 @@ function messageWithFigures(text: string, figures: readonly MarkdownFigure[]): s
       : `[${title} — open in offline gallery](${figure.html})`
   }
   const output = lines.flatMap((line, index) => {
-    const inserts = placed.get(index)
+    const inserts = afterBlock.get(index)
     return inserts ? [line, '', inserts.map(link).join('\n\n'), ''] : [line]
   }).join('\n').trimEnd()
   // A truncated fenced block must not consume the export-created links.
