@@ -133,21 +133,46 @@ function turnContent(text: string, figures: readonly CollectedFigure[], index: n
 
 const FUNCTION_APPLY = '\u2061'
 const SCRIPT_ELEMENTS = new Set(['munder', 'mover', 'munderover', 'msub', 'msup', 'msubsup'])
+const FIXED_OPERANDS = new Map([
+  ['mfrac', 2], ['mroot', 2], ['munder', 2], ['mover', 2], ['msub', 2], ['msup', 2],
+  ['munderover', 3], ['msubsup', 3],
+])
+const ROW_ELEMENTS = new Set(['mrow', 'mpadded', 'mphantom', 'msqrt', 'mstyle', 'mtd'])
 const OPENING_FENCES = new Set(['(', '[', '{', '⟨', '⌈', '⌊'])
 
 const elementText = (node: Element): string => node.children.map(child => child.type === 'text' ? child.value : '').join('')
+const isFunctionApply = (node: Element) => node.tagName === 'mo' && elementText(node) === FUNCTION_APPLY
+
+function groupFunctionOperands(node: Element) {
+  const count = FIXED_OPERANDS.get(node.tagName)
+  if (!count || node.children.length <= count) return
+  // KaTeX can emit a bare identifier and function-application operator as
+  // two children where a fraction, indexed root, or script expects one operand.
+  for (let i = node.children.length - 1; i > 0; i--) {
+    const operator = node.children[i]
+    const name = node.children[i - 1]
+    if (operator.type === 'element' && isFunctionApply(operator) && name.type === 'element' && name.tagName === 'mi') {
+      node.children.splice(i - 1, 2, { type: 'element', tagName: 'mrow', properties: {}, children: [name, operator] })
+    }
+  }
+}
 
 type FollowingElement = { anchor: Element; container: Element; next: Element }
 
-/** The element that follows `node` once it leaves any enclosing base, row or script. */
+/** Follow a function name through grouping rows and any scripts attached to its base. */
 function followingElement(node: Element, ancestors: Element[]): FollowingElement | undefined {
   let current = node
   for (let depth = ancestors.length - 1; depth >= 0; depth--) {
     const parent = ancestors[depth]
-    const siblings = parent.children.filter((child): child is Element => child.type === 'element')
-    const index = siblings.indexOf(current)
-    const isScriptBase = SCRIPT_ELEMENTS.has(parent.tagName) && index === 0
-    if (!isScriptBase && index < siblings.length - 1) return { anchor: current, container: parent, next: siblings[index + 1] }
+    if (ROW_ELEMENTS.has(parent.tagName)) {
+      const index = parent.children.indexOf(current)
+      const next = parent.children.slice(index + 1).find((child): child is Element => child.type === 'element')
+      if (next) return { anchor: current, container: parent, next }
+      // A root or table cell has its own row. Its contents end at that boundary.
+      if (parent.tagName !== 'mrow') return undefined
+    } else if (!SCRIPT_ELEMENTS.has(parent.tagName) || parent.children.find(child => child.type === 'element') !== current) {
+      return undefined
+    }
     current = parent
   }
 }
@@ -162,10 +187,11 @@ function spaceFunctionNames() {
   return (tree: Root) => {
     const spacers: FollowingElement[] = []
     const visit = (node: Root | Element, ancestors: Element[]) => {
+      if (node.type === 'element') groupFunctionOperands(node)
       const trail = node.type === 'element' ? [...ancestors, node] : ancestors
       for (const child of node.children) {
         if (child.type !== 'element') continue
-        if (child.tagName === 'mo' && elementText(child) === FUNCTION_APPLY) {
+        if (isFunctionApply(child)) {
           const target = followingElement(child, trail)
           const first = target?.next.tagName === 'mrow' ? target.next.children.find((item): item is Element => item.type === 'element') : target?.next
           const opensGroup = first?.tagName === 'mo' && OPENING_FENCES.has(elementText(first))

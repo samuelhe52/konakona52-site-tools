@@ -45,7 +45,9 @@ function cleanText(text: string): string {
   return text
     .replace(/\ue200cite.*?\ue201/g, '')
     .replace(/\n{3,}/g, '\n\n')
-    .trim()
+    // Leading indentation can be the opening of a Markdown code block.
+    .replace(/^(?:[ \t]*\r?\n)+/, '')
+    .trimEnd()
 }
 
 function safeAttachmentUrl(value: unknown): string | undefined {
