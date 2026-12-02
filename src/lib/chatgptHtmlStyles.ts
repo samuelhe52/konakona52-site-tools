@@ -7,6 +7,11 @@ const DARK = `
   --series-4:#fa9292;--series-5:#70cce7;--series-6:#d8cd6d;--series-7:#b0bacb;
 `
 
+const SVG_PAINTS = {
+  primary: 'ink', secondary: 'muted', success: 'positive', danger: 'negative', warning: 'warning', accent: 'accent',
+  surface: 'field', 'surface-secondary': 'surface', 'surface-tertiary': 'hover',
+}
+
 // These rules only travel with the standalone document and the gallery it downloads.
 export const EXPORT_THEME_CSS = `
 :root{
@@ -20,6 +25,7 @@ export const EXPORT_THEME_CSS = `
 :root[data-theme=dark]{${DARK}}
 @media(prefers-color-scheme:dark){:root:not([data-theme]){${DARK}}}
 :root{background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,-apple-system,sans-serif}
+:root{ ${Object.entries(SVG_PAINTS).map(([token, variable]) => `--dil-paint-${token}:var(--${variable});`).join('')} }
 *{box-sizing:border-box}
 body{margin:0}
 button,select{font:inherit;color:inherit}
@@ -38,6 +44,9 @@ a{color:var(--accent);text-underline-offset:.2em}
 .dil-slider{accent-color:var(--accent)}
 .dil-track-fill{background:var(--accent)}
 .dil-vector{color:var(--ink)}
+${['fill', 'stroke', 'stop-color'].flatMap(paint => Object.keys(SVG_PAINTS).map(token =>
+  `[data-dil-${paint}="${token}"]{${paint}:var(--dil-paint-${token})}`,
+)).join('\n')}
 .dil-chart text{fill:var(--muted)}
 .dil-chart line{stroke:var(--border)}
 .dil-chart path[fill=none]{stroke:var(--strong-border)}

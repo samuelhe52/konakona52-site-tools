@@ -101,6 +101,7 @@ const COLORS: Record<string, string> = {
   primary: FOREGROUND, secondary: MUTED, success: '#59c385', danger: '#ff8f8f', warning: '#edbf66',
   accent: ACCENT, surface: '#303030', 'surface-secondary': '#212121', 'surface-tertiary': '#414141',
 }
+const colorKey = (value: unknown) => typeof value === 'string' && value.length <= 64 ? value.trim().toLowerCase() : undefined
 const NAMED_COLORS: Record<string, true> = {
   black: true, white: true, gray: true, grey: true, silver: true, red: true, green: true, blue: true, orange: true,
   yellow: true, purple: true, pink: true, brown: true, navy: true, teal: true, cyan: true, magenta: true, lime: true,
@@ -150,8 +151,8 @@ function numbers(value: unknown, maxCount: number) {
 }
 
 function color(value: unknown, allowNone = false): string | undefined {
-  if (typeof value !== 'string' || value.length > 64) return undefined
-  const key = value.trim().toLowerCase()
+  const key = colorKey(value)
+  if (!key) return undefined
   const token = own(COLORS, key)
   if (token) return token
   if (Object.hasOwn(NAMED_COLORS, key) || (key === 'none' && allowNone) || /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(key)) return key
@@ -440,6 +441,11 @@ function svgAttributes(node: DilNode, scope: SvgScope, inert: boolean): string |
     const reference = match ? scope.ids.get(match[1]) : undefined
     return reference && tags.includes(reference.tag) ? `url(#${reference.id})` : undefined
   }
+  const paint = (name: string, value: unknown, fallback?: string) => {
+    const key = colorKey(value)
+    if (key && own(COLORS, key)) set(`data-dil-${name}`, key)
+    set(name, color(value, name !== 'stop-color') ?? fallback)
+  }
   const id = typeof p.id === 'string' ? scope.ids.get(p.id) : undefined
   if (id?.node === node) set('id', id.id)
   const required = own(REQUIRED_DIMENSIONS, tag)
@@ -475,7 +481,7 @@ function svgAttributes(node: DilNode, scope: SvgScope, inert: boolean): string |
   }
   if (tag === 'clipPath' && (p.clipPathUnits === 'objectBoundingBox' || p.clipPathUnits === 'userSpaceOnUse')) set('clipPathUnits', p.clipPathUnits)
   if (tag === 'stop') {
-    set('stop-color', color(p.stopColor))
+    paint('stop-color', p.stopColor)
     set('stop-opacity', number(p.stopOpacity, 0, 1))
   }
   if (tag === 'text' || tag === 'tspan') {
@@ -485,8 +491,8 @@ function svgAttributes(node: DilNode, scope: SvgScope, inert: boolean): string |
     if (p.dominantBaseline === 'middle' || p.dominantBaseline === 'central' || p.dominantBaseline === 'hanging' || p.dominantBaseline === 'alphabetic') set('dominant-baseline', p.dominantBaseline)
   }
   set('transform', transform(p.transform))
-  set('fill', color(p.fill, true) ?? local(p.fill, 'linearGradient', 'radialGradient') ?? (tag === 'text' ? 'currentColor' : undefined))
-  set('stroke', color(p.stroke, true) ?? local(p.stroke, 'linearGradient', 'radialGradient'))
+  paint('fill', p.fill, local(p.fill, 'linearGradient', 'radialGradient') ?? (tag === 'text' ? 'currentColor' : undefined))
+  paint('stroke', p.stroke, local(p.stroke, 'linearGradient', 'radialGradient'))
   set('opacity', number(p.opacity, 0, 1))
   set('fill-opacity', number(p.fillOpacity, 0, 1))
   set('stroke-opacity', number(p.strokeOpacity, 0, 1))

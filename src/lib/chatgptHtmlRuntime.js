@@ -37,15 +37,14 @@ function download(blob, filename) {
   }
 }
 
-function rasterCanvas(width, height) {
+function sizeCanvas(canvas, width, height) {
   if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) {
     throw new Error('The figure has no rasterizable size.')
   }
   const scale = Math.min(1, MAX_WIDTH / width, MAX_HEIGHT / height)
-  const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.floor(width * scale))
   canvas.height = Math.max(1, Math.floor(height * scale))
-  return { canvas, scale }
+  return scale
 }
 
 function paintSliders(doc, body) {
@@ -67,6 +66,16 @@ function paintSliders(doc, body) {
   }
 }
 
+function applySvgPaints(root, palette) {
+  for (const paint of ['fill', 'stroke', 'stop-color']) {
+    const marker = `data-dil-${paint}`
+    for (const element of root.querySelectorAll(`[${marker}]`)) {
+      const color = palette.getPropertyValue(`--dil-paint-${element.getAttribute(marker)}`).trim()
+      if (color) element.setAttribute(paint, color)
+    }
+  }
+}
+
 function themedSvg(source, palette) {
   const svg = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement
   if (svg.namespaceURI !== 'http://www.w3.org/2000/svg') throw new Error('The vector preview is invalid.')
@@ -74,6 +83,7 @@ function themedSvg(source, palette) {
   svg.querySelector('.dil-svg-paper')?.setAttribute('fill', palette.getPropertyValue('--surface'))
   const captionColor = palette.getPropertyValue('--muted')
   for (const caption of svg.querySelectorAll('.dil-svg-caption')) caption.setAttribute('fill', captionColor)
+  applySvgPaints(svg, palette)
   return svg
 }
 
@@ -94,18 +104,32 @@ async function drawSvg(canvas, svg) {
 
 async function pngFor(figure) {
   const { body, kind, previewPath } = figure
-  const svg = kind === 'svg'
-    ? themedSvg(files.get(previewPath), getComputedStyle(document.documentElement))
-    : null
-  const rect = svg ? null : body.getBoundingClientRect()
-  const width = svg ? Number(svg.getAttribute('width')) : Math.ceil(rect.width)
-  const height = svg ? Number(svg.getAttribute('height')) : Math.ceil(rect.height)
-  const { canvas, scale } = rasterCanvas(width, height)
+  const palette = getComputedStyle(document.documentElement)
+  const canvas = document.createElement('canvas')
   try {
-    if (svg) await drawSvg(canvas, svg)
-    else await window.html2canvas(body, {
-      canvas, width, height, scale, backgroundColor: null, logging: false, onclone: paintSliders,
-    })
+    if (kind === 'svg') {
+      const svg = themedSvg(files.get(previewPath), palette)
+      sizeCanvas(canvas, Number(svg.getAttribute('width')), Number(svg.getAttribute('height')))
+      await drawSvg(canvas, svg)
+    } else {
+      const options = {
+        canvas, backgroundColor: null, logging: false,
+        onclone(doc, clone) {
+          const width = Math.max(Math.ceil(clone.getBoundingClientRect().width), clone.scrollWidth)
+          clone.style.width = `${width}px`
+          clone.style.overflow = 'visible'
+          paintSliders(doc, clone)
+          // html2canvas serializes inline SVGs without the page's stylesheets.
+          for (const vector of clone.querySelectorAll('svg.dil-vector')) vector.setAttribute('color', palette.getPropertyValue('--ink'))
+          applySvgPaints(clone, palette)
+          // html2canvas reads these options after onclone resolves.
+          options.width = Math.max(width, clone.scrollWidth)
+          options.height = Math.max(Math.ceil(clone.getBoundingClientRect().height), clone.scrollHeight)
+          options.scale = sizeCanvas(canvas, options.width, options.height)
+        },
+      }
+      await window.html2canvas(body, options)
+    }
     return await new Promise((resolve, reject) => {
       canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed.')), 'image/png')
     })
