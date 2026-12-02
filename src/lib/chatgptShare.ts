@@ -217,17 +217,26 @@ const CURRENT_TRANSCRIPT_SCRIPT_ID = 'octane-conversation-transcript'
 
 /** Return the text of `<script id="...">`, or undefined when the page has no such script. */
 function scriptText(html: string, id: string): string | undefined {
-  // Plain string scans instead of regexes, which can fail silently on multi-megabyte
-  // pages in Safari.
-  let idIndex = html.indexOf(`id="${id}"`)
-  if (idIndex === -1) idIndex = html.indexOf(`id='${id}'`)
-  if (idIndex === -1) return undefined
+  // Walk script elements, not ID occurrences: inline JS can mention the ID
+  // in a selector before the JSON script. Only match attributes on opening tags.
+  const open = '<script'
+  const close = '</script>'
+  let offset = 0
+  for (;;) {
+    const start = html.indexOf(open, offset)
+    if (start === -1) return undefined
+    offset = start + open.length
+    const next = html[offset]
+    if (next !== '>' && !/\s/.test(next ?? '')) continue
 
-  const tagStart = html.lastIndexOf('<script', idIndex)
-  const tagEnd = html.indexOf('>', idIndex)
-  if (tagStart === -1 || tagEnd === -1 || html.slice(tagStart, idIndex).includes('>')) return undefined
-  const end = html.indexOf('</script>', tagEnd)
-  return end === -1 ? undefined : html.slice(tagEnd + 1, end)
+    const tagEnd = html.indexOf('>', offset)
+    if (tagEnd === -1) return undefined
+    const end = html.indexOf(close, tagEnd + 1)
+    if (end === -1) return undefined
+    const match = /\sid\s*=\s*(?:"([^"]*)"|'([^']*)')(?=\s|$)/.exec(html.slice(offset, tagEnd))
+    if ((match?.[1] ?? match?.[2]) === id) return html.slice(tagEnd + 1, end)
+    offset = end + close.length
+  }
 }
 
 function currentTranscriptFrames(html: string): Map<string, UnknownRecord> {
