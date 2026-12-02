@@ -4,11 +4,14 @@ export default defineConfig({
   publicDir: false,
   ssr: { noExternal: true },
   build: {
-    ssr: 'server/index.ts',
+    ssr: true,
     emitAssets: true,
     outDir: 'dist-ssr',
     target: 'node22',
     minify: false,
-    rolldownOptions: { output: { entryFileNames: 'index.mjs' } },
+    rolldownOptions: {
+      input: { index: 'server/index.ts', 'html-export': 'server/htmlExportWorker.ts' },
+      output: { entryFileNames: '[name].mjs', chunkFileNames: 'assets/[name]-[hash].mjs' },
+    },
   },
 })

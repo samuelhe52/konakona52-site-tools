@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { bundleConversation } from '../src/lib/chatgptBundle'
-import { htmlFor } from '../src/lib/chatgptHtml'
 import { markdownFor, parseSharedConversation, parseShareUrl } from '../src/lib/chatgptShare'
 import { safeFilename } from '../src/lib/downloads'
 import { convertWebvpnUrl } from '../src/lib/webvpn'
+import { renderHtml } from './htmlExport'
 import { downloadPublic, isAttachmentUrl } from './publicDownload'
 
 const origins = new Set((process.env.ALLOWED_ORIGINS ?? 'http://localhost:5173').split(',').map(value => value.trim()))
@@ -17,6 +17,7 @@ const routes = new Map([
 ])
 const requests = new Map<string, { expires: number; count: number }>()
 let activeExports = 0
+let activeHtmlExport = false
 
 class ApiError extends Error {
   readonly status: number
@@ -139,8 +140,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const rawFetch = path === '/api/chatgpt-share/fetch'
     const { sourceUrl } = sourceFrom(body, rawFetch)
     if (!rawFetch && body.format !== 'markdown' && body.format !== 'zip' && body.format !== 'html') throw new ApiError(400, 'invalid_request')
-    if (activeExports >= 2) throw new ApiError(503, 'busy')
+    const wantsHtml = !rawFetch && body.format === 'html'
+    if (activeExports >= 2 || (wantsHtml && activeHtmlExport)) throw new ApiError(503, 'busy')
     activeExports += 1
+    if (wantsHtml) activeHtmlExport = true
     try {
       let html: Buffer
       try {
@@ -152,17 +155,21 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         })
       } catch { throw new ApiError(controller.signal.aborted ? 504 : 502, controller.signal.aborted ? 'request_timeout' : 'upstream_unavailable') }
       if (rawFetch) { send(res, 200, html, 'text/html; charset=utf-8'); return }
+      if (wantsHtml) {
+        const result = await renderHtml(html, sourceUrl, controller.signal)
+        if (controller.signal.aborted) throw new ApiError(504, 'request_timeout')
+        if (!result) throw new ApiError(500, 'internal_error')
+        if ('error' in result) throw new ApiError(422, result.error)
+        downloadName(res, result.title, 'html')
+        send(res, 200, result.document, 'text/html; charset=utf-8')
+        return
+      }
       let conversation
       try { conversation = parseSharedConversation(html.toString('utf8'), sourceUrl) }
       catch { throw new ApiError(422, 'unreadable_conversation') }
       if (body.format === 'markdown') {
         downloadName(res, conversation.title, 'md')
         send(res, 200, markdownFor(conversation), 'text/markdown; charset=utf-8')
-      } else if (body.format === 'html') {
-        const document = htmlFor(conversation, controller.signal)
-        if (controller.signal.aborted) throw new ApiError(504, 'request_timeout')
-        downloadName(res, conversation.title, 'html')
-        send(res, 200, document, 'text/html; charset=utf-8')
       } else {
         const { bytes } = await bundleConversation(
           conversation,
@@ -189,6 +196,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         })
       }
       activeExports -= 1
+      if (wantsHtml) activeHtmlExport = false
     }
   } catch (error) {
     if (!res.headersSent) {
