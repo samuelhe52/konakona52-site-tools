@@ -37,9 +37,12 @@ curl --fail-with-body https://tools.konakona.dev/api/chatgpt-share/export \
 Set `format` to `zip` and use `-o conversation.zip` for a bundle. Alternatively,
 send `shareId` instead of `url`. Send exactly one source. Success returns file bytes
 with `Content-Disposition`, rather than a JSON wrapper or a stored download URL.
-A ZIP contains `conversation.md`, `attachment-manifest.json`, and public files that
-the service can retrieve. Read the manifest for omissions. Files requiring a
-ChatGPT login are unavailable through the public-share API. Public attachment
+A ZIP contains `conversation.md`, `attachment-manifest.json`, and retrievable
+public files. Supported conversation visualizations are embedded in the Markdown
+and included under `visualizations/` as SVG or PNG previews, an offline HTML gallery,
+and chart data when present. See the manifests for omissions. Standalone Markdown
+does not include or link to bundled assets. Files requiring a ChatGPT login are
+unavailable through the public-share API. Public attachment
 hosts are limited to `oaiusercontent.com` and its subdomains, plus
 `oaidalleapiprodscus.blob.core.windows.net`; all addresses must be public.
 

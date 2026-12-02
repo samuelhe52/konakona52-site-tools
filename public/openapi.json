@@ -15,7 +15,7 @@
       "post": {
         "summary": "Download conversation Markdown or ZIP",
         "operationId": "exportConversation",
-        "description": "Send exactly one of shareId and url, with format markdown or zip. No cookies or credentials. Fetch/export share 6 requests/minute/IP and two active requests service-wide. Share HTML limit 12 MiB; export deadline 60 seconds. ZIP contains conversation.md, attachment-manifest.json and retrievable public files. Attachment limits: 16 attempts, 12 MiB per file, 48 MiB total, two redirects. Allowed file hosts: oaiusercontent.com and its subdomains, and oaidalleapiprodscus.blob.core.windows.net. All destinations must resolve to public addresses. Files needing a ChatGPT login, disallowed hosts, and failed downloads are omitted with reasons. Content stays in memory only for the request.",
+        "description": "Send exactly one of shareId and url, with format markdown or zip. No cookies or credentials. Fetch/export share 6 requests/minute/IP and two active requests service-wide. Share HTML limit 12 MiB; export deadline 60 seconds. ZIP contains conversation.md, attachment-manifest.json, retrievable public files, and supported visualizations (SVG/PNG previews, offline HTML gallery, and chart data when available). ZIP Markdown links to bundled figures; standalone Markdown has no bundled assets. Attachment limits: 16 attempts, 12 MiB per file, 48 MiB total, two redirects. Allowed file hosts: oaiusercontent.com and its subdomains, and oaidalleapiprodscus.blob.core.windows.net. All destinations must resolve to public addresses. Files needing a ChatGPT login, disallowed hosts, and failed downloads are omitted with reasons. Content stays in memory only for the request.",
         "requestBody": {
           "required": true,
           "content": {
@@ -72,7 +72,7 @@
         },
         "responses": {
           "200": {
-            "description": "The requested file. A successful ZIP can omit attachments; read attachment-manifest.json.",
+            "description": "The requested file. A successful ZIP can omit attachments or visualizations; see the manifests in the ZIP.",
             "headers": {
               "Content-Disposition": {
                 "description": "Attachment filename with UTF-8 filename*.",

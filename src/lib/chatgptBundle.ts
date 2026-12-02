@@ -1,5 +1,7 @@
 import { markdownFor, type SharedConversation, type ShareAttachment } from './chatgptShare'
 import { createZip, safeFilename, type ZipEntry } from './downloads'
+import type { LoadSnapshotAsset } from './chatgptSnapshot'
+import { visualizationBundle } from './chatgptVisualizations'
 
 export const MAX_ATTACHMENT_BYTES = 12 * 1024 * 1024
 export const MAX_TOTAL_ATTACHMENT_BYTES = 48 * 1024 * 1024
@@ -8,14 +10,24 @@ const MAX_ATTACHMENT_FILES = 16
 export type RetrieveAttachment = (attachment: ShareAttachment, maxBytes: number) => Promise<Uint8Array | undefined>
 
 /** The caller owns network policy; the shared builder owns ZIP layout and omissions. */
-export async function bundleConversation(conversation: SharedConversation, retrieve: RetrieveAttachment) {
+export async function bundleConversation(
+  conversation: SharedConversation,
+  retrieve: RetrieveAttachment,
+  loadSnapshotAsset: LoadSnapshotAsset,
+  signal?: AbortSignal,
+) {
   const encoder = new TextEncoder()
-  const entries: ZipEntry[] = [{ name: 'conversation.md', data: encoder.encode(markdownFor(conversation)) }]
+  const figures = await visualizationBundle(conversation.messages, loadSnapshotAsset, signal)
+  const entries: ZipEntry[] = [
+    { name: 'conversation.md', data: encoder.encode(markdownFor(conversation, figures.links)) },
+    ...figures.entries,
+  ]
   const attachments = []
   let totalBytes = 0
   let attemptedFiles = 0
 
   for (let index = 0; index < conversation.attachments.length; index += 1) {
+    if (signal?.aborted) break
     const attachment = conversation.attachments[index]
     let data: Uint8Array | undefined
     let reason: string | null = null
@@ -56,5 +68,5 @@ export async function bundleConversation(conversation: SharedConversation, retri
     name: 'attachment-manifest.json',
     data: encoder.encode(JSON.stringify({ source: conversation.sourceUrl, attachments }, null, 2)),
   })
-  return { bytes: createZip(entries), omitted: attachments.filter(attachment => !attachment.included).length }
+  return { bytes: createZip(entries), omitted: figures.omitted + attachments.filter(attachment => !attachment.included).length }
 }

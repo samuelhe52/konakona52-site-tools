@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { bundleConversation } from '../src/lib/chatgptBundle'
 import { markdownFor, parseSharedConversation, parseShareUrl } from '../src/lib/chatgptShare'
@@ -157,12 +158,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         downloadName(res, conversation.title, 'md')
         send(res, 200, markdownFor(conversation), 'text/markdown; charset=utf-8')
       } else {
-        const { bytes } = await bundleConversation(conversation, (attachment, maxBytes) => downloadPublic(new URL(attachment.url!), {
-          maxBytes,
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
-          allow: isAttachmentUrl,
-          redirects: 2,
-        }))
+        const { bytes } = await bundleConversation(
+          conversation,
+          (attachment, maxBytes) => downloadPublic(new URL(attachment.url!), {
+            maxBytes,
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+            allow: isAttachmentUrl,
+            redirects: 2,
+          }),
+          // Vite emits root-relative asset paths; on the server they live beside index.mjs.
+          url => readFile(new URL(`.${url}`, import.meta.url)),
+          controller.signal,
+        )
         if (controller.signal.aborted) throw new ApiError(504, 'request_timeout')
         downloadName(res, conversation.title, 'zip')
         send(res, 200, bytes, 'application/zip')

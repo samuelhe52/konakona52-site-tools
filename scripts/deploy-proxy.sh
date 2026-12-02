@@ -23,6 +23,8 @@ main() {
   ssh "${SSH_HOST}" "
     set -euo pipefail
     sudo install -d -m 755 -o www-data -g www-data '${REMOTE_PROXY_DIR}'
+    sudo install -d -m 755 -o root -g root '${REMOTE_PROXY_DIR}/assets'
+    sudo install -m 644 -o root -g root /tmp/konakona52-chatgpt-share-proxy/assets/* '${REMOTE_PROXY_DIR}/assets/'
     sudo install -m 755 -o root -g root /tmp/konakona52-chatgpt-share-proxy/index.mjs '${REMOTE_PROXY_DIR}/index.mjs'
     sudo install -m 644 -o root -g root /tmp/konakona-chatgpt-share-proxy.service /etc/systemd/system/konakona-chatgpt-share-proxy.service
     sudo install -m 644 -o root -g root /tmp/konakona-rate-limits.conf /etc/nginx/conf.d/konakona-rate-limits.conf

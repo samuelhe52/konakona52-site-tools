@@ -12,6 +12,7 @@ export type SharedMessage = {
   role: 'user' | 'assistant'
   text: string
   attachments: ShareAttachment[]
+  visualizationSource?: Record<string, unknown>
 }
 
 export type SharedConversation = {
@@ -19,6 +20,13 @@ export type SharedConversation = {
   sourceUrl: string
   messages: SharedMessage[]
   attachments: ShareAttachment[]
+}
+
+export type MarkdownFigure = {
+  title: string
+  after?: string
+  preview: string | null
+  html: string
 }
 
 type UnknownRecord = Record<string, unknown>
@@ -239,22 +247,22 @@ function scriptText(html: string, id: string): string | undefined {
   }
 }
 
-function currentTranscriptFrames(html: string): Map<string, UnknownRecord> {
-  const frames = new Map<string, UnknownRecord>()
-  // The transcript only supplies attachment slots; never fail the export over it.
+function currentTranscriptRows(html: string): Map<string, UnknownRecord> {
+  const rows = new Map<string, UnknownRecord>()
+  // The transcript supplements the messages; never fail the export over it.
   try {
     const text = scriptText(html, CURRENT_TRANSCRIPT_SCRIPT_ID)
     const transcript: unknown = text ? JSON.parse(text) : undefined
-    if (!isRecord(transcript) || !Array.isArray(transcript.rows)) return frames
+    if (!isRecord(transcript) || !Array.isArray(transcript.rows)) return rows
     for (const row of transcript.rows) {
       if (!isRecord(row) || !isRecord(row.frame)) continue
       const id = asString(row.frame.id) ?? asString(row.key)
-      if (id) frames.set(id, row.frame)
+      if (id) rows.set(id, row)
     }
   } catch {
     // Ignore a malformed or renamed transcript block.
   }
-  return frames
+  return rows
 }
 
 /**
@@ -274,14 +282,19 @@ function parseCurrentConversation(html: string, sourceUrl: string): SharedConver
 
   const sharedContent = isRecord(conversation.sharedContent) ? conversation.sharedContent : {}
   const title = asString(conversation.title) ?? asString(sharedContent.title) ?? 'ChatGPT export'
-  const frames = currentTranscriptFrames(html)
+  const rows = currentTranscriptRows(html)
 
   const messages: SharedMessage[] = []
   conversation.messages.forEach((message, index) => {
     if (!isRecord(message) || (message.role !== 'user' && message.role !== 'assistant') || typeof message.content !== 'string') return
     const role = message.role
     const text = cleanText(message.content)
-    const frame = frames.get(asString(message.id) ?? '')
+    const row = rows.get(asString(message.id) ?? '')
+    const frame = isRecord(row?.frame) ? row.frame : undefined
+    const source = role === 'assistant' && isRecord(row?.source) ? row.source : undefined
+    const visualizationSource = source && (source.dil || Array.isArray(source.references))
+      ? { dil: source.dil, references: source.references }
+      : undefined
     let uploads = collectAttachments([message.attachments, message.files, frame?.attachments, frame?.fileAttachments], index)
     // Public shares mask uploads: the page keeps only a count (`maskedUploads`) and a
     // placeholder name, never the original filename.
@@ -298,7 +311,7 @@ function parseCurrentConversation(html: string, sourceUrl: string): SharedConver
       ...uploads,
       ...(role === 'assistant' ? generatedArtifactsFor(text, index) : []),
     ]
-    if (text || attachments.length > 0) messages.push({ role, text, attachments })
+    if (text || attachments.length > 0 || visualizationSource) messages.push({ role, text, attachments, visualizationSource })
   })
 
   if (messages.length === 0) throw new Error('No visible user or assistant messages were found.')
@@ -347,7 +360,47 @@ function parseLegacyConversation(html: string, sourceUrl: string): SharedConvers
   }
 }
 
-export function markdownFor(conversation: SharedConversation): string {
+/** Insert beside a unique standalone source line, or keep the figure with its originating turn. */
+function messageWithFigures(text: string, figures: readonly MarkdownFigure[]): string {
+  const lines = text.split('\n')
+  const targets = new Set(figures.flatMap(figure => figure.after ? [figure.after] : []))
+  const anchors = new Map<string, number | null>()
+  let fence: string | undefined
+  for (const [index, line] of lines.entries()) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (marker) {
+      if (!fence) fence = marker[1]
+      else if (fence[0] === marker[1][0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined
+      continue
+    }
+    if (!fence && !/^(?: {4}|\t)/.test(line)) {
+      const key = line.trim().replace(/^#{1,6}\s+/, '').replace(/^\*\*(.+)\*\*$/, '$1')
+      if (targets.has(key)) anchors.set(key, anchors.has(key) ? null : index)
+    }
+  }
+  const inserts = new Map<number, string[]>()
+  const unplaced = []
+  for (const figure of figures) {
+    const title = figure.title.replace(/[\\[\]<>`*_~]/g, '\\$&')
+    const link = figure.preview
+      ? `![${title}](${figure.preview})\n\n[Open figure in offline gallery](${figure.html})`
+      : `[${title} — open in offline gallery](${figure.html})`
+    const index = figure.after ? anchors.get(figure.after) : undefined
+    if (index == null) unplaced.push(link)
+    else {
+      if (!inserts.has(index)) inserts.set(index, [])
+      inserts.get(index)!.push(link)
+    }
+  }
+  const output = lines.flatMap((line, index) => {
+    const placed = inserts.get(index)
+    return placed ? [line, '', placed.join('\n\n'), ''] : [line]
+  }).join('\n').trimEnd()
+  // A truncated fenced block must not consume the export-created links.
+  return unplaced.length ? `${output}${fence ? `\n${fence}` : ''}\n\n### Visualizations\n\n${unplaced.join('\n\n')}`.trimStart() : output
+}
+
+export function markdownFor(conversation: SharedConversation, figures?: ReadonlyMap<number, readonly MarkdownFigure[]>): string {
   const source = conversation.sourceUrl.startsWith('https://')
     ? `> Source: [shared ChatGPT conversation](${conversation.sourceUrl})`
     : `> Source: ${conversation.sourceUrl}`
@@ -359,9 +412,11 @@ export function markdownFor(conversation: SharedConversation): string {
     '> Exported from a public ChatGPT share. Tool internals and hidden reasoning are omitted.',
     '',
   ]
-  for (const message of conversation.messages) {
+  for (const [index, message] of conversation.messages.entries()) {
     lines.push(`## ${message.role === 'user' ? 'User' : 'Assistant'}`, '')
-    if (message.text) lines.push(message.text, '')
+    const inline = figures?.get(index)
+    if (inline?.length) lines.push(messageWithFigures(message.text, inline), '')
+    else if (message.text) lines.push(message.text, '')
     if (message.attachments.length > 0) {
       lines.push('### Attachments', '')
       for (const attachment of message.attachments) {

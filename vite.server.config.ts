@@ -5,6 +5,7 @@ export default defineConfig({
   ssr: { noExternal: true },
   build: {
     ssr: 'server/index.ts',
+    emitAssets: true,
     outDir: 'dist-ssr',
     target: 'node22',
     minify: false,

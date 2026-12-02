@@ -63,6 +63,11 @@ subdomains, plus `oaidalleapiprodscus.blob.core.windows.net`. DNS addresses must
 be public and are pinned to the TLS connection. Redirects repeat the same rules.
 Files on other hosts or requiring an authenticated ChatGPT session are omitted;
 `attachment-manifest.json` records each outcome. A successful ZIP can be partial.
+Supported share visualizations are extracted without executing ChatGPT code.
+ZIPs can include SVG/PNG previews, an offline HTML gallery, and chart data under
+`visualizations/`, with omissions in `visualizations/manifest.json`. Preview
+rendering uses the WASM and font assets shipped with each build, not a browser
+or external rendering service.
 
 The service sets `Cache-Control: no-store`, writes no body or request-detail logs,
 and uses no database, export store, or disk cache. Parsing and ZIP construction
