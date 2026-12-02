@@ -131,6 +131,9 @@ function gallery(sections: string[]): string {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-exported-figures'; base-uri 'none'; form-action 'none'"><title>Conversation visualizations</title><style>${FIGURE_CSS}\nhtml{color-scheme:dark}body{margin:0;background:#101010;color:#f0f0f0;font:16px/1.45 system-ui,sans-serif}main{max-width:810px;margin:auto;padding:24px 16px}section{margin:30px 0;scroll-margin-top:12px}h2{font-size:1.1em}a{color:#a6baf8}</style><main><h1>Conversation visualizations</h1>${sections.join('')}</main><script nonce="exported-figures">${FIGURE_SCRIPT}</script></html>`
 }
 
+export type VisualizationMessages = Pick<SharedMessage, 'visualizationSource'>[]
+export type VisualizationBundle = Awaited<ReturnType<typeof visualizationBundle>>
+
 export type CollectedFigure = {
   id: string
   messageIndex: number
@@ -142,7 +145,7 @@ export type CollectedFigure = {
 }
 
 /** Shared bounded extraction for both offline HTML and ZIP. No assets are fetched here. */
-export function collectConversationFigures(messages: SharedMessage[], signal?: AbortSignal) {
+export function collectConversationFigures(messages: VisualizationMessages, signal?: AbortSignal) {
   const encoder = new TextEncoder()
   const figures: CollectedFigure[] = []
   const omissions: { message: number; reason: string }[] = []
@@ -190,7 +193,7 @@ export function collectConversationFigures(messages: SharedMessage[], signal?: A
 }
 
 /** Generate only local, bounded assets. A missing figure never blocks the text or file export. */
-export async function visualizationBundle(messages: SharedMessage[], load: LoadSnapshotAsset, signal?: AbortSignal) {
+export async function visualizationBundle(messages: VisualizationMessages, load: LoadSnapshotAsset, signal?: AbortSignal) {
   const { figures, omissions } = collectConversationFigures(messages, signal)
   const encoder = new TextEncoder()
   const entries: ZipEntry[] = []

@@ -124,11 +124,12 @@ export function ChatGptSharePage() {
     setState('bundling')
     setMessage('')
     try {
-      const { bytes, omitted } = await bundleConversation(conversation, fetchAttachment, async url => {
+      const { visualizationBundle } = await import('../lib/chatgptVisualizations')
+      const { bytes, omitted } = await bundleConversation(conversation, fetchAttachment, messages => visualizationBundle(messages, async url => {
         const response = await fetch(url, { credentials: 'omit' })
         if (!response.ok) throw new Error('Could not load the visualization renderer.')
         return response.arrayBuffer()
-      })
+      }))
       const buffer = new ArrayBuffer(bytes.byteLength)
       new Uint8Array(buffer).set(bytes)
       downloadBlob(new Blob([buffer], { type: 'application/zip' }), `${safeFilename(conversation.title)}.zip`)

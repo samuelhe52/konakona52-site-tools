@@ -10,7 +10,11 @@ export default defineConfig({
     target: 'node22',
     minify: false,
     rolldownOptions: {
-      input: { index: 'server/index.ts', 'html-export': 'server/htmlExportWorker.ts' },
+      input: {
+        index: 'server/index.ts',
+        'html-export': 'server/htmlExportWorker.ts',
+        'zip-visualizations': 'server/zipVisualizationsWorker.ts',
+      },
       output: { entryFileNames: '[name].mjs', chunkFileNames: 'assets/[name]-[hash].mjs' },
     },
   },

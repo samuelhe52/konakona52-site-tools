@@ -84,8 +84,9 @@ per upstream request, and 60 seconds per export. Fetch/export share six requests
 per minute per IP and two active requests globally. Conversion allows 60 per
 minute per IP. Nginx also controls bursts and per-IP export concurrency. JSON
 errors use non-2xx statuses; 429/503 responses include `Retry-After`.
-Only one HTML export is active at a time. Its renderer runs in a separate Node
-process with a 128 MiB V8 heap and is terminated on timeout or disconnect.
+HTML and ZIP exports share one active slot to limit renderer memory use. The HTML
+renderer and ZIP visualization renderer run in separate Node processes with
+128 MiB V8 heaps and are terminated on timeout or disconnect.
 
 ## Runtime and release checks
 

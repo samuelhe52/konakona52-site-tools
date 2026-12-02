@@ -1,10 +1,11 @@
-import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { bundleConversation } from '../src/lib/chatgptBundle'
 import { markdownFor, parseSharedConversation, parseShareUrl } from '../src/lib/chatgptShare'
+import type { VisualizationBundle, VisualizationMessages } from '../src/lib/chatgptVisualizations'
 import { safeFilename } from '../src/lib/downloads'
 import { convertWebvpnUrl } from '../src/lib/webvpn'
-import { renderHtml } from './htmlExport'
+import { runExportWorker } from './exportWorker'
+import type { HtmlExportInput, HtmlExportResult } from './htmlExportWorker'
 import { downloadPublic, isAttachmentUrl } from './publicDownload'
 
 const origins = new Set((process.env.ALLOWED_ORIGINS ?? 'http://localhost:5173').split(',').map(value => value.trim()))
@@ -17,7 +18,7 @@ const routes = new Map([
 ])
 const requests = new Map<string, { expires: number; count: number }>()
 let activeExports = 0
-let activeHtmlExport = false
+let activeRichExport = false
 
 class ApiError extends Error {
   readonly status: number
@@ -141,9 +142,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const { sourceUrl } = sourceFrom(body, rawFetch)
     if (!rawFetch && body.format !== 'markdown' && body.format !== 'zip' && body.format !== 'html') throw new ApiError(400, 'invalid_request')
     const wantsHtml = !rawFetch && body.format === 'html'
-    if (activeExports >= 2 || (wantsHtml && activeHtmlExport)) throw new ApiError(503, 'busy')
+    const richExport = !rawFetch && body.format !== 'markdown'
+    if (activeExports >= 2 || (richExport && activeRichExport)) throw new ApiError(503, 'busy')
     activeExports += 1
-    if (wantsHtml) activeHtmlExport = true
+    if (richExport) activeRichExport = true
     try {
       let html: Buffer
       try {
@@ -156,7 +158,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       } catch { throw new ApiError(controller.signal.aborted ? 504 : 502, controller.signal.aborted ? 'request_timeout' : 'upstream_unavailable') }
       if (rawFetch) { send(res, 200, html, 'text/html; charset=utf-8'); return }
       if (wantsHtml) {
-        const result = await renderHtml(html, sourceUrl, controller.signal)
+        const result = await runExportWorker<HtmlExportInput, HtmlExportResult>(
+          new URL('./html-export.mjs', import.meta.url), { html, sourceUrl }, controller.signal,
+        )
         if (controller.signal.aborted) throw new ApiError(504, 'request_timeout')
         if (!result) throw new ApiError(500, 'internal_error')
         if ('error' in result) throw new ApiError(422, result.error)
@@ -179,8 +183,16 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
             allow: isAttachmentUrl,
             redirects: 2,
           }),
-          // Vite emits root-relative asset paths; on the server they live beside index.mjs.
-          url => readFile(new URL(`.${url}`, import.meta.url)),
+          async messages => {
+            const sources = messages.map(({ visualizationSource }) => ({ visualizationSource }))
+            if (!sources.some(message => message.visualizationSource)) return { entries: [], links: new Map(), omitted: 0 }
+            const result = await runExportWorker<VisualizationMessages, VisualizationBundle>(
+              new URL('./zip-visualizations.mjs', import.meta.url), sources, controller.signal,
+            )
+            if (controller.signal.aborted) throw new ApiError(504, 'request_timeout')
+            if (!result) throw new ApiError(500, 'internal_error')
+            return result
+          },
           controller.signal,
         )
         if (controller.signal.aborted) throw new ApiError(504, 'request_timeout')
@@ -196,7 +208,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         })
       }
       activeExports -= 1
-      if (wantsHtml) activeHtmlExport = false
+      if (richExport) activeRichExport = false
     }
   } catch (error) {
     if (!res.headersSent) {
