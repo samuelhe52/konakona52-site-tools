@@ -5,7 +5,7 @@ A small bilingual collection of browser-based utilities built with React and Vit
 Deployed at [tools.konakona.dev](https://tools.konakona.dev).
 
 - Convert between plain UESTC URLs and WebVPN URLs, download PDFs embedded in announcements, and export course calendars.
-- Export public ChatGPT shared conversations as Markdown or ZIP.
+- Export public ChatGPT shared conversations as Markdown, self-contained HTML, or ZIP.
 - Preview Markdown with GFM, KaTeX, syntax highlighting, and Mermaid.
 
 ## Development
@@ -34,9 +34,16 @@ curl --fail-with-body https://tools.konakona.dev/api/chatgpt-share/export \
   -o conversation.md
 ```
 
-Set `format` to `zip` and use `-o conversation.zip` for a bundle. Alternatively,
+Set `format` to `html` and use `-o conversation.html` for a self-contained page,
+or use `zip` and `-o conversation.zip` for a bundle. Alternatively,
 send `shareId` instead of `url`. Send exactly one source. Success returns file bytes
 with `Content-Disposition`, rather than a JSON wrapper or a stored download URL.
+
+The HTML file keeps the conversation and supported figures together. It follows
+the system theme by default and offers Light and Dark overrides. Open it
+offline to interact with figures, save individual PNGs, or download the
+visualizations with or without Markdown. Original attachments are not embedded.
+
 A ZIP contains `conversation.md`, `attachment-manifest.json`, and retrievable
 public files. Supported conversation visualizations are embedded in the Markdown
 and included under `visualizations/` as SVG or PNG previews, an offline HTML gallery,

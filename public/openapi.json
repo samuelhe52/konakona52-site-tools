@@ -13,9 +13,9 @@
   "paths": {
     "/api/chatgpt-share/export": {
       "post": {
-        "summary": "Download conversation Markdown or ZIP",
+        "summary": "Download conversation Markdown, HTML, or ZIP",
         "operationId": "exportConversation",
-        "description": "Send exactly one of shareId and url, with format markdown or zip. No cookies or credentials. Fetch/export share 6 requests/minute/IP and two active requests service-wide. Share HTML limit 12 MiB; export deadline 60 seconds. ZIP contains conversation.md, attachment-manifest.json, retrievable public files, and supported visualizations (SVG/PNG previews, offline HTML gallery, and chart data when available). ZIP Markdown links to bundled figures; standalone Markdown has no bundled assets. Attachment limits: 16 attempts, 12 MiB per file, 48 MiB total, two redirects. Allowed file hosts: oaiusercontent.com and its subdomains, and oaidalleapiprodscus.blob.core.windows.net. All destinations must resolve to public addresses. Files needing a ChatGPT login, disallowed hosts, and failed downloads are omitted with reasons. Content stays in memory only for the request.",
+        "description": "Send exactly one of shareId and url, with format markdown, html, or zip. No cookies or credentials. Fetch/export share 6 requests/minute/IP and two active requests service-wide. Share HTML limit 12 MiB; export deadline 60 seconds. HTML is one offline file with the conversation, supported interactive figures, and local PNG/ZIP download controls; original attachments are not embedded. ZIP contains conversation.md, attachment-manifest.json, retrievable public files, and supported visualizations (SVG/PNG previews, offline HTML gallery, and chart data when available). ZIP Markdown links to bundled figures; standalone Markdown has no bundled assets. Attachment limits: 16 attempts, 12 MiB per file, 48 MiB total, two redirects. Allowed file hosts: oaiusercontent.com and its subdomains, and oaidalleapiprodscus.blob.core.windows.net. All destinations must resolve to public addresses. Files needing a ChatGPT login, disallowed hosts, and failed downloads are omitted with reasons. Content stays in memory only for the request.",
         "requestBody": {
           "required": true,
           "content": {
@@ -38,6 +38,7 @@
                         "type": "string",
                         "enum": [
                           "markdown",
+                          "html",
                           "zip"
                         ]
                       }
@@ -60,6 +61,7 @@
                         "type": "string",
                         "enum": [
                           "markdown",
+                          "html",
                           "zip"
                         ]
                       }
@@ -91,6 +93,12 @@
               "text/markdown": {
                 "schema": {
                   "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string",
+                  "description": "A self-contained HTML document served as an attachment."
                 }
               },
               "application/zip": {

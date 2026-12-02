@@ -1,5 +1,6 @@
 import { markdownFor, type SharedConversation, type ShareAttachment } from './chatgptShare'
-import { createZip, safeFilename, type ZipEntry } from './downloads'
+import { safeFilename } from './downloads'
+import { createZip, type ZipEntry } from './zip.mjs'
 import type { LoadSnapshotAsset } from './chatgptSnapshot'
 import { visualizationBundle } from './chatgptVisualizations'
 

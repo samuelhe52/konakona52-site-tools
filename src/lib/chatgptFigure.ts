@@ -238,6 +238,20 @@ function styleFor(tag: string, p: Record<string, unknown>) {
   return css.join(';')
 }
 
+// Mark semantic colors separately from the source's explicit diagram colors.
+function themeAttributes(p: Record<string, unknown>) {
+  let attributes = ''
+  const background = typeof p.background === 'string' ? p.background.trim().toLowerCase() : undefined
+  if (background === 'surface' || background === 'surface-secondary' || background === 'surface-tertiary') {
+    attributes += attr('data-dil-background', background)
+  }
+  const ink = typeof p.color === 'string' ? p.color.trim().toLowerCase() : undefined
+  if (ink && own(COLORS, ink)) attributes += attr('data-dil-ink', ink)
+  const border = record(p.border)
+  if (p.border === true || (border && !color(border.color))) attributes += ' data-dil-border=""'
+  return attributes
+}
+
 function merge(parts: Fragment[]): Fragment {
   let markup = ''
   let snapshot: string | undefined
@@ -559,7 +573,7 @@ function standaloneSvg(drawing: Drawing, title: string, primary?: PrimaryVector)
   const titleMarkup = `<title>${escape(title)}</title>`
   const common = ` xmlns="http://www.w3.org/2000/svg"${attr('color', FOREGROUND)}${attr('font-family', FONT)}`
   if (!primary || (!primary.before.length && !primary.after.length)) {
-    return `<svg${common}${attr('viewBox', drawing.viewBox.join(' '))}${attr('width', width)}${attr('height', height)}>${titleMarkup}<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${BACKGROUND}"/>${body}</svg>`
+    return `<svg${common}${attr('viewBox', drawing.viewBox.join(' '))}${attr('width', width)}${attr('height', height)}>${titleMarkup}<rect class="dil-svg-paper" x="${x}" y="${y}" width="${width}" height="${height}" fill="${BACKGROUND}"/>${body}</svg>`
   }
   const fullWidth = Math.max(width, 280)
   const size = Math.max(12, Math.min(20, Math.round(fullWidth / 30)))
@@ -569,8 +583,8 @@ function standaloneSvg(drawing: Drawing, title: string, primary?: PrimaryVector)
   const heightBefore = before.length ? before.length * lineHeight + 10 : 0
   const heightAfter = after.length ? after.length * lineHeight + 10 : 0
   const fullHeight = Math.ceil(heightBefore + height + heightAfter)
-  const labels = (lines: string[], offset: number) => lines.map((line, i) => `<text x="12" y="${(offset + size + 5 + i * lineHeight).toFixed(1)}" font-size="${size}" fill="${MUTED}">${escape(line)}</text>`).join('')
-  return `<svg${common} viewBox="0 0 ${fullWidth} ${fullHeight}" width="${fullWidth}" height="${fullHeight}">${titleMarkup}<rect width="${fullWidth}" height="${fullHeight}" fill="${BACKGROUND}"/>${labels(before, 0)}<svg x="${(fullWidth - width) / 2}" y="${heightBefore}" width="${width}" height="${height}" viewBox="${drawing.viewBox.join(' ')}">${body}</svg>${labels(after, heightBefore + height)}</svg>`
+  const labels = (lines: string[], offset: number) => lines.map((line, i) => `<text class="dil-svg-caption" x="12" y="${(offset + size + 5 + i * lineHeight).toFixed(1)}" font-size="${size}" fill="${MUTED}">${escape(line)}</text>`).join('')
+  return `<svg${common} viewBox="0 0 ${fullWidth} ${fullHeight}" width="${fullWidth}" height="${fullHeight}">${titleMarkup}<rect class="dil-svg-paper" width="${fullWidth}" height="${fullHeight}" fill="${BACKGROUND}"/>${labels(before, 0)}<svg x="${(fullWidth - width) / 2}" y="${heightBefore}" width="${width}" height="${height}" viewBox="${drawing.viewBox.join(' ')}">${body}</svg>${labels(after, heightBefore + height)}</svg>`
 }
 
 const MAX_CHART_POINTS = 128
@@ -579,7 +593,7 @@ const MAX_CHART_JSON = 128 * 1024
 const CHART_COLORS = [ACCENT, '#66c6a1', '#f4b777', '#da9fea', '#fa9292', '#70cce7', '#d8cd6d', '#b0bacb']
 const chartNumber = (value: unknown) => numeric(value, -1e12, 1e12)
 
-type Series = { key: string; label: string; axisLabel?: string; suffix: string; color: string }
+type Series = { key: string; label: string; axisLabel?: string; suffix: string; color: string; theme: string }
 type ChartPoint = { x: string | number; label: string; values: number[]; labels: string[] }
 
 function chartJson(input: unknown) {
@@ -626,7 +640,8 @@ function renderChart(node: DilNode, context: RenderContext): Fragment {
     if (axis !== undefined && axisId !== undefined && axis !== axisId) return EMPTY
     axis ??= axisId
     keys.add(key)
-    series.push({ key, label: string(s.label, 128) ?? key, axisLabel: string(s.axisLabel, 160), suffix: string(s.valueSuffix, 16) ?? '', color: color(s.color) ?? CHART_COLORS[series.length] })
+    const explicitColor = color(s.color)
+    series.push({ key, label: string(s.label, 128) ?? key, axisLabel: string(s.axisLabel, 160), suffix: string(s.valueSuffix, 16) ?? '', color: explicitColor ?? CHART_COLORS[series.length], theme: explicitColor ? '' : attr('data-dil-series', series.length) })
   }
   const points: ChartPoint[] = []
   const formatted = Array.isArray(spec.formattedData) ? spec.formattedData : []
@@ -698,21 +713,21 @@ function renderChart(node: DilNode, context: RenderContext): Fragment {
   if (yLabel) plot += `<g transform="rotate(-90 16 125)">${text(16, 125, yLabel)}</g>`
   for (let j = 0; j < series.length; j += 1) {
     const coords = points.map((point, i) => `${posX(point, i)},${posY(point.values[j])}`).join(' ')
-    plot += `<polyline points="${coords}" fill="none"${attr('stroke', series[j].color)} stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`
+    plot += `<polyline points="${coords}" fill="none"${attr('stroke', series[j].color)}${series[j].theme} stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`
   }
   const dots: Fragment[] = []
   for (let i = 0; i < points.length; i += 1) {
     const point = points[i]
     for (let j = 0; j < series.length; j += 1) {
       const label = `${xLabel}: ${point.label} · ${series[j].label}: ${point.labels[j]}`
-      const circle = `<circle cx="${posX(point, i)}" cy="${posY(point.values[j])}" r="4"${attr('fill', series[j].color)}`
+      const circle = `<circle cx="${posX(point, i)}" cy="${posY(point.values[j])}" r="4"${attr('fill', series[j].color)}${series[j].theme}`
       dots.push({ markup: `${circle} class="dil-point" tabindex="0" role="img"${attr('aria-label', label)}><title>${escape(label)}</title></circle><g class="dil-point-label">${text((left + right) / 2, 16, label.slice(0, 86))}</g>`, snapshot: `${circle}/>` })
     }
   }
   context.charts.push(spec)
   context.meaningful = true
   context.dynamic = true
-  const legend = series.map(s => `<span class="dil-legend-item"><span class="dil-swatch"${attr('style', `background-color:${s.color}`)}></span>${escape(s.label)}</span>`).join('')
+  const legend = series.map(s => `<span class="dil-legend-item"><span class="dil-swatch"${attr('style', `background-color:${s.color}`)}${s.theme}></span>${escape(s.label)}</span>`).join('')
   const caption = title ? `<figcaption class="dil-title">${escape(title)}</figcaption>` : ''
   const svg = wrap(merge(dots), `<svg xmlns="http://www.w3.org/2000/svg" class="dil-vector" role="group"${attr('aria-label', title ?? context.title)} viewBox="0 0 620 270"${attr('font-family', FONT)}>${plot}`, '</svg>')
   return wrap(svg, `<figure class="dil-chart">${caption}`, `<div class="dil-legend">${legend}</div></figure>`)
@@ -773,7 +788,7 @@ function render(child: DilChild, context: RenderContext, depth: number, previous
     if (!icon) return EMPTY
     context.meaningful = true
     const style = styleFor(tag, props)
-    return { markup: `<span aria-hidden="true"${style ? attr('style', style) : ''}>${icon}</span>` }
+    return { markup: `<span aria-hidden="true"${style ? attr('style', style) : ''}${themeAttributes(props)}>${icon}</span>` }
   }
   if (tag === 'math') {
     const notation = string(props.value)
@@ -797,10 +812,19 @@ function render(child: DilChild, context: RenderContext, depth: number, previous
   const content = renderChildren(children, context, depth + 1)
   if (tag === 'box' && (content.markup || dimension(props.height) || dimension(props.size)) &&
       (color(props.background) || props.border === true || record(props.border))) context.meaningful = true
-  return wrap(content, `<${html} class="dil-${className}"${css ? attr('style', css) : ''}>${tag === 'table' ? '<tbody>' : ''}`, `${tag === 'table' ? '</tbody>' : ''}</${html}>`)
+  return wrap(content, `<${html} class="dil-${className}"${css ? attr('style', css) : ''}${themeAttributes(props)}>${tag === 'table' ? '<tbody>' : ''}`, `${tag === 'table' ? '</tbody>' : ''}</${html}>`)
 }
 
-export function renderFigure(node: DilNode, id: string, title: string) {
+export type RenderedFigure = {
+  kind: 'svg' | 'static-html' | 'dynamic-html'
+  markup: string
+  snapshot: string
+  svg?: string
+  vectors: string[]
+  charts: unknown[]
+}
+
+export function renderFigure(node: DilNode, id: string, title: string): RenderedFigure | undefined {
   const context: RenderContext = {
     scope: `dil-${id.replace(/[^A-Za-z0-9-]/g, char => `_${char.charCodeAt(0).toString(16)}_`)}`,
     title: title.slice(0, 240), nodes: MAX_NODES, vectorCount: 0, meaningful: false, dynamic: false, charts: [], drawings: [], primary: findPrimary(node),

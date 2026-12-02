@@ -13,6 +13,7 @@ import {
 } from '../lib/chatgptShare'
 import { downloadBlob, safeFilename } from '../lib/downloads'
 import { bundleConversation, MAX_ATTACHMENT_BYTES } from '../lib/chatgptBundle'
+import { htmlFor } from '../lib/chatgptHtml'
 
 type State = 'idle' | 'fetching' | 'ready' | 'error' | 'bundling'
 
@@ -105,6 +106,19 @@ export function ChatGptSharePage() {
     )
   }
 
+  function downloadHtml() {
+    if (!conversation) return
+    try {
+      downloadBlob(
+        new Blob([htmlFor(conversation)], { type: 'text/html;charset=utf-8' }),
+        `${safeFilename(conversation.title)}.html`,
+      )
+      setMessage('')
+    } catch {
+      setMessage(copy.share.htmlFailed)
+    }
+  }
+
   async function downloadBundle() {
     if (!conversation) return
     setState('bundling')
@@ -188,6 +202,7 @@ export function ChatGptSharePage() {
             <div className="tool-actions share-actions">
               <Button type="button" variant="primary" disabled={busy} onClick={downloadMarkdown}>{copy.share.downloadMarkdown}</Button>
               <Button type="button" disabled={busy} onClick={() => void downloadBundle()}>{state === 'bundling' ? copy.share.bundling : copy.share.downloadBundle}</Button>
+              <Button type="button" disabled={busy} onClick={downloadHtml}>{copy.share.downloadHtml}</Button>
             </div>
           </Card>
           <Card className="tool-surface share-preview-surface">

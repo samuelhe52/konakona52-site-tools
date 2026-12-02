@@ -10,9 +10,9 @@ POST https://tools.konakona.dev/api/chatgpt-share/export
 Content-Type: application/json
 Body: {"shareId":"<share UUID>","format":"markdown"}
 Or: {"url":"https://chatgpt.com/share/<share UUID>","format":"zip"}
-Send exactly one of shareId and url. format is required: markdown or zip.
+Send exactly one of shareId and url. format is required: markdown, html, or zip.
 
-Success returns the actual Markdown or ZIP file, not JSON or an HTML page.
+Success returns the requested file directly, not a JSON wrapper.
 Read Content-Type and Content-Disposition. Save response bytes directly.
 
 curl --fail-with-body https://tools.konakona.dev/api/chatgpt-share/export \
@@ -24,6 +24,10 @@ conversation.md, attachment-manifest.json, and retrievable public attachments.
 Supported visualizations appear under visualizations/ as SVG/PNG previews,
 an offline HTML gallery, and chart data. Markdown inside the ZIP links to them.
 Read the manifests for omissions. Standalone Markdown has no bundled assets.
+
+Use "format":"html" and -o conversation.html for one offline file with formatted
+messages, interactive figures, and local PNG/ZIP downloads. Attachment references
+are listed; original attachment files are not embedded.
 Files requiring a ChatGPT login cannot be downloaded through a public share.
 Attachment downloads accept only HTTPS oaiusercontent.com (and its subdomains)
 and oaidalleapiprodscus.blob.core.windows.net, with public IP addresses only.

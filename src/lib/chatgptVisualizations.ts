@@ -1,8 +1,8 @@
 import { parseDil, type DilChild, type DilNode } from './chatgptDil'
-import { FIGURE_CSS, FIGURE_SCRIPT, renderFigure } from './chatgptFigure'
+import { FIGURE_CSS, FIGURE_SCRIPT, renderFigure, type RenderedFigure } from './chatgptFigure'
 import { createFigureSnapshots, type FigureSnapshots, type LoadSnapshotAsset } from './chatgptSnapshot'
 import type { MarkdownFigure, SharedMessage } from './chatgptShare'
-import type { ZipEntry } from './downloads'
+import type { ZipEntry } from './zip.mjs'
 
 const ROOT = 'visualizations/'
 const GALLERY = `${ROOT}index.html`
@@ -131,16 +131,73 @@ function gallery(sections: string[]): string {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-exported-figures'; base-uri 'none'; form-action 'none'"><title>Conversation visualizations</title><style>${FIGURE_CSS}\nhtml{color-scheme:dark}body{margin:0;background:#101010;color:#f0f0f0;font:16px/1.45 system-ui,sans-serif}main{max-width:810px;margin:auto;padding:24px 16px}section{margin:30px 0;scroll-margin-top:12px}h2{font-size:1.1em}a{color:#a6baf8}</style><main><h1>Conversation visualizations</h1>${sections.join('')}</main><script nonce="exported-figures">${FIGURE_SCRIPT}</script></html>`
 }
 
+export type CollectedFigure = {
+  id: string
+  messageIndex: number
+  title: string
+  after?: string
+  result: RenderedFigure
+  section: string
+  sectionBytes: number
+}
+
+/** Shared bounded extraction for both offline HTML and ZIP. No assets are fetched here. */
+export function collectConversationFigures(messages: SharedMessage[], signal?: AbortSignal) {
+  const encoder = new TextEncoder()
+  const figures: CollectedFigure[] = []
+  const omissions: { message: number; reason: string }[] = []
+  let bytes = 0
+  let sourceUnits = 0
+  const omit = (message: number, reason: string) => omissions.push({ message, reason })
+
+  messagesLoop: for (const [messageIndex, message] of messages.entries()) {
+    if (!message.visualizationSource) continue
+    const number = messageIndex + 1
+    if (signal?.aborted) break
+    const code = record(message.visualizationSource.dil)?.code
+    if (typeof code === 'string') sourceUnits += code.length
+    if (sourceUnits > MAX_SOURCE || figures.length >= MAX_FIGURES) {
+      omit(number, 'The visualization processing limit was reached.')
+      break
+    }
+    const { groups, unsupported } = extract(message.visualizationSource)
+    if (unsupported) omit(number, 'Some rich content used unsupported widget syntax or references.')
+    for (const [index, group] of groups.entries()) {
+      if (signal?.aborted) break messagesLoop
+      if (figures.length >= MAX_FIGURES) {
+        omit(number, 'The visualization count limit was reached.')
+        break messagesLoop
+      }
+      const id = `message-${number}-figure-${index + 1}`
+      const title = group.title ?? `Message ${number} · Figure ${index + 1}`
+      const result = renderFigure(group.node, id, title)
+      if (!result) {
+        omit(number, 'A visualization used an unsupported format.')
+        continue
+      }
+      if (result.charts.length < group.charts) omit(number, 'An embedded chart used an unsupported format.')
+      const section = `<section id="${id}"><h2>${escapeHtml(title)}</h2><div class="figure">${result.markup}</div></section>`
+      const sectionBytes = encoder.encode(section).byteLength
+      if (sectionBytes > MAX_FIGURE || bytes + sectionBytes > MAX_BYTES) {
+        omit(number, 'A visualization exceeded the export size limit.')
+        continue
+      }
+      bytes += sectionBytes
+      figures.push({ id, messageIndex, title, after: group.after, result, section, sectionBytes })
+    }
+  }
+  return { figures, omissions }
+}
+
 /** Generate only local, bounded assets. A missing figure never blocks the text or file export. */
 export async function visualizationBundle(messages: SharedMessage[], load: LoadSnapshotAsset, signal?: AbortSignal) {
+  const { figures, omissions } = collectConversationFigures(messages, signal)
   const encoder = new TextEncoder()
   const entries: ZipEntry[] = []
   const links = new Map<number, MarkdownFigure[]>()
   const sections: string[] = []
   const included: { message: number; title: string; kind: string; preview: string | null; html: string; charts: string[]; vectors: string[] }[] = []
-  const omissions: { message: number; reason: string }[] = []
   let bytes = 0
-  let sourceUnits = 0
   let snapshotSession: FigureSnapshots | undefined
   let snapshotUnavailable = false
   const omit = (message: number, reason: string) => omissions.push({ message, reason })
@@ -150,95 +207,69 @@ export async function visualizationBundle(messages: SharedMessage[], load: LoadS
   }
 
   try {
-    messagesLoop: for (const [messageIndex, message] of messages.entries()) {
-      if (!message.visualizationSource) continue
-      const number = messageIndex + 1
+    for (const { id, messageIndex, title, after, result, section, sectionBytes } of figures) {
       if (signal?.aborted) break
-      const code = record(message.visualizationSource.dil)?.code
-      if (typeof code === 'string') sourceUnits += code.length
-      if (sourceUnits > MAX_SOURCE || included.length >= MAX_FIGURES) {
-        omit(number, 'The visualization processing limit was reached.')
-        break
+      const number = messageIndex + 1
+      if (bytes + sectionBytes > MAX_BYTES) {
+        omit(number, 'A visualization exceeded the export size limit.')
+        continue
       }
-      const { groups, unsupported } = extract(message.visualizationSource)
-      if (unsupported) omit(number, 'Some rich content used unsupported widget syntax or references.')
-      for (const [index, group] of groups.entries()) {
-        if (signal?.aborted) break messagesLoop
-        if (included.length >= MAX_FIGURES) {
-          omit(number, 'The visualization count limit was reached.')
-          break messagesLoop
+      bytes += sectionBytes
+      sections.push(section)
+      const html = `${GALLERY}#${id}`
+      let preview: string | null = null
+      if (result.svg) {
+        const data = encoder.encode(result.svg)
+        if (bytes + data.byteLength <= MAX_BYTES) {
+          preview = `${ROOT}${id}.svg`
+          add(preview, data)
         }
-        const id = `message-${number}-figure-${index + 1}`
-        const title = group.title ?? `Message ${number} · Figure ${index + 1}`
-        const result = renderFigure(group.node, id, title)
-        if (!result) {
-          omit(number, 'A visualization used an unsupported format.')
-          continue
-        }
-        if (result.charts.length < group.charts) omit(number, 'An embedded chart used an unsupported format.')
-        const section = `<section id="${id}"><h2>${escapeHtml(title)}</h2><div class="figure">${result.markup}</div></section>`
-        const sectionBytes = encoder.encode(section).byteLength
-        if (sectionBytes > MAX_FIGURE || bytes + sectionBytes > MAX_BYTES) {
-          omit(number, 'A visualization exceeded the export size limit.')
-          continue
-        }
-        bytes += sectionBytes
-        sections.push(section)
-        const html = `${GALLERY}#${id}`
-        let preview: string | null = null
-        if (result.svg) {
-          const data = encoder.encode(result.svg)
-          if (bytes + data.byteLength <= MAX_BYTES) {
-            preview = `${ROOT}${id}.svg`
-            add(preview, data)
+      } else {
+        if (!snapshotSession && !snapshotUnavailable) {
+          try {
+            snapshotSession = await createFigureSnapshots(load)
+          } catch {
+            snapshotUnavailable = true
           }
-        } else {
-          if (!snapshotSession && !snapshotUnavailable) {
-            try {
-              snapshotSession = await createFigureSnapshots(load)
-            } catch {
-              snapshotUnavailable = true
+        }
+        if (snapshotSession && result.snapshot.length <= MAX_FIGURE && !signal?.aborted) {
+          try {
+            const png = await snapshotSession.render(result.snapshot)
+            if (bytes + png.byteLength <= MAX_BYTES) {
+              preview = `${ROOT}${id}.png`
+              add(preview, png)
             }
-          }
-          if (snapshotSession && result.snapshot.length <= MAX_FIGURE && !signal?.aborted) {
-            try {
-              const png = await snapshotSession.render(result.snapshot)
-              if (bytes + png.byteLength <= MAX_BYTES) {
-                preview = `${ROOT}${id}.png`
-                add(preview, png)
-              }
-            } catch {
-              // The offline HTML remains available if this figure cannot be rasterized.
-            }
+          } catch {
+            // The offline HTML remains available if this figure cannot be rasterized.
           }
         }
-        if (!preview) omit(number, 'An inline preview was unavailable; the HTML figure is included.')
-        const vectors = result.svg && preview ? [preview] : []
-        for (const [vectorIndex, vector] of result.vectors.entries()) {
-          const data = encoder.encode(vector)
-          if (bytes + data.byteLength > MAX_BYTES) {
-            omit(number, 'An SVG exceeded the export size limit.')
-            break
-          }
-          const path = `${ROOT}${id}-vector-${vectorIndex + 1}.svg`
-          add(path, data)
-          vectors.push(path)
-        }
-        const charts = []
-        for (const [chartIndex, chart] of result.charts.entries()) {
-          const data = encoder.encode(JSON.stringify(chart, null, 2))
-          if (bytes + data.byteLength > MAX_BYTES) {
-            omit(number, 'Chart data exceeded the export size limit.')
-            break
-          }
-          const path = `${ROOT}${id}-chart-${chartIndex + 1}.json`
-          add(path, data)
-          charts.push(path)
-        }
-        if (!links.has(messageIndex)) links.set(messageIndex, [])
-        links.get(messageIndex)!.push({ title, after: group.after, preview, html })
-        included.push({ message: number, title, kind: result.kind, preview, html, charts, vectors })
       }
+      if (!preview) omit(number, 'An inline preview was unavailable; the HTML figure is included.')
+      const vectors = result.svg && preview ? [preview] : []
+      for (const [vectorIndex, vector] of result.vectors.entries()) {
+        const data = encoder.encode(vector)
+        if (bytes + data.byteLength > MAX_BYTES) {
+          omit(number, 'An SVG exceeded the export size limit.')
+          break
+        }
+        const path = `${ROOT}${id}-vector-${vectorIndex + 1}.svg`
+        add(path, data)
+        vectors.push(path)
+      }
+      const charts = []
+      for (const [chartIndex, chart] of result.charts.entries()) {
+        const data = encoder.encode(JSON.stringify(chart, null, 2))
+        if (bytes + data.byteLength > MAX_BYTES) {
+          omit(number, 'Chart data exceeded the export size limit.')
+          break
+        }
+        const path = `${ROOT}${id}-chart-${chartIndex + 1}.json`
+        add(path, data)
+        charts.push(path)
+      }
+      if (!links.has(messageIndex)) links.set(messageIndex, [])
+      links.get(messageIndex)!.push({ title, after, preview, html })
+      included.push({ message: number, title, kind: result.kind, preview, html, charts, vectors })
     }
   } finally {
     snapshotSession?.close()

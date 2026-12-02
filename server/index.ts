@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { bundleConversation } from '../src/lib/chatgptBundle'
+import { htmlFor } from '../src/lib/chatgptHtml'
 import { markdownFor, parseSharedConversation, parseShareUrl } from '../src/lib/chatgptShare'
 import { safeFilename } from '../src/lib/downloads'
 import { convertWebvpnUrl } from '../src/lib/webvpn'
@@ -137,7 +138,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     const rawFetch = path === '/api/chatgpt-share/fetch'
     const { sourceUrl } = sourceFrom(body, rawFetch)
-    if (!rawFetch && body.format !== 'markdown' && body.format !== 'zip') throw new ApiError(400, 'invalid_request')
+    if (!rawFetch && body.format !== 'markdown' && body.format !== 'zip' && body.format !== 'html') throw new ApiError(400, 'invalid_request')
     if (activeExports >= 2) throw new ApiError(503, 'busy')
     activeExports += 1
     try {
@@ -157,6 +158,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (body.format === 'markdown') {
         downloadName(res, conversation.title, 'md')
         send(res, 200, markdownFor(conversation), 'text/markdown; charset=utf-8')
+      } else if (body.format === 'html') {
+        const document = htmlFor(conversation, controller.signal)
+        if (controller.signal.aborted) throw new ApiError(504, 'request_timeout')
+        downloadName(res, conversation.title, 'html')
+        send(res, 200, document, 'text/html; charset=utf-8')
       } else {
         const { bytes } = await bundleConversation(
           conversation,

@@ -360,9 +360,8 @@ function parseLegacyConversation(html: string, sourceUrl: string): SharedConvers
   }
 }
 
-/** Insert beside a unique standalone source line, or keep the figure with its originating turn. */
-function messageWithFigures(text: string, figures: readonly MarkdownFigure[]): string {
-  const lines = text.split('\n')
+/** Find unique standalone source lines, ignoring indented and fenced code. */
+export function figureInsertions<T extends { after?: string }>(lines: readonly string[], figures: readonly T[]) {
   const targets = new Set(figures.flatMap(figure => figure.after ? [figure.after] : []))
   const anchors = new Map<string, number | null>()
   let fence: string | undefined
@@ -378,29 +377,42 @@ function messageWithFigures(text: string, figures: readonly MarkdownFigure[]): s
       if (targets.has(key)) anchors.set(key, anchors.has(key) ? null : index)
     }
   }
-  const inserts = new Map<number, string[]>()
-  const unplaced = []
+  const placed = new Map<number, T[]>()
+  const unplaced: T[] = []
   for (const figure of figures) {
-    const title = figure.title.replace(/[\\[\]<>`*_~]/g, '\\$&')
-    const link = figure.preview
-      ? `![${title}](${figure.preview})\n\n[Open figure in offline gallery](${figure.html})`
-      : `[${title} — open in offline gallery](${figure.html})`
     const index = figure.after ? anchors.get(figure.after) : undefined
-    if (index == null) unplaced.push(link)
+    if (index == null) unplaced.push(figure)
     else {
-      if (!inserts.has(index)) inserts.set(index, [])
-      inserts.get(index)!.push(link)
+      const atLine = placed.get(index)
+      if (atLine) atLine.push(figure)
+      else placed.set(index, [figure])
     }
   }
-  const output = lines.flatMap((line, index) => {
-    const placed = inserts.get(index)
-    return placed ? [line, '', placed.join('\n\n'), ''] : [line]
-  }).join('\n').trimEnd()
-  // A truncated fenced block must not consume the export-created links.
-  return unplaced.length ? `${output}${fence ? `\n${fence}` : ''}\n\n### Visualizations\n\n${unplaced.join('\n\n')}`.trimStart() : output
+  return { placed, unplaced, fence }
 }
 
-export function markdownFor(conversation: SharedConversation, figures?: ReadonlyMap<number, readonly MarkdownFigure[]>): string {
+function messageWithFigures(text: string, figures: readonly MarkdownFigure[]): string {
+  const lines = text.split('\n')
+  const { placed, unplaced, fence } = figureInsertions(lines, figures)
+  const link = (figure: MarkdownFigure) => {
+    const title = figure.title.replace(/[\\[\]<>`*_~]/g, '\\$&')
+    return figure.preview
+      ? `![${title}](${figure.preview})\n\n[Open figure in offline gallery](${figure.html})`
+      : `[${title} — open in offline gallery](${figure.html})`
+  }
+  const output = lines.flatMap((line, index) => {
+    const inserts = placed.get(index)
+    return inserts ? [line, '', inserts.map(link).join('\n\n'), ''] : [line]
+  }).join('\n').trimEnd()
+  // A truncated fenced block must not consume the export-created links.
+  return unplaced.length ? `${output}${fence ? `\n${fence}` : ''}\n\n### Visualizations\n\n${unplaced.map(link).join('\n\n')}`.trimStart() : output
+}
+
+export function markdownFor(
+  conversation: SharedConversation,
+  figures?: ReadonlyMap<number, readonly MarkdownFigure[]>,
+  options?: { attachments: 'references-only' },
+): string {
   const source = conversation.sourceUrl.startsWith('https://')
     ? `> Source: [shared ChatGPT conversation](${conversation.sourceUrl})`
     : `> Source: ${conversation.sourceUrl}`
@@ -422,7 +434,9 @@ export function markdownFor(conversation: SharedConversation, figures?: Readonly
       for (const attachment of message.attachments) {
         const type = attachment.mimeType ? ` (${attachment.mimeType})` : ''
         const availability = attachment.availability === 'direct'
-          ? ' — included in the ZIP when publicly retrievable; see attachment-manifest.json for the result.'
+          ? options?.attachments === 'references-only'
+            ? ' — listed for reference; this ZIP does not contain the file.'
+            : ' — included in the ZIP when publicly retrievable; see attachment-manifest.json for the result.'
           : attachment.availability === 'chatgpt-session-required'
             ? ' — not bundled; downloading it requires an active ChatGPT browser session.'
             : ' — not included; the public share does not expose the original file.'

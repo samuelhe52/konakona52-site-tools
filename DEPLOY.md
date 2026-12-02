@@ -2,7 +2,7 @@
 
 This site deploys behind the existing Nginx site on `serJP`. The web app stays static;
 one small, memory-only Node API retrieves public ChatGPT share HTML, exports
-Markdown/ZIP files, and converts UESTC WebVPN URLs. Browser exports still use
+Markdown/HTML/ZIP files, and converts UESTC WebVPN URLs. Browser exports still use
 the same shared TypeScript tool functions.
 
 ## Default target
@@ -41,7 +41,7 @@ analytics across the whole zone: other hosted applications still use injection.
 ## API boundary and privacy
 
 - `POST /api/chatgpt-share/fetch` accepts only a share UUID and returns HTML for the browser UI.
-- `POST /api/chatgpt-share/export` accepts one share UUID or public URL, and `format: "markdown"` or `"zip"`. It returns file bytes directly.
+- `POST /api/chatgpt-share/export` accepts one share UUID or public URL, and `format: "markdown"`, `"html"`, or `"zip"`. It returns file bytes directly.
 - `POST /api/webvpn/convert` accepts `direction: "encode"` or `"decode"` and a URL. It returns JSON and makes no upstream request.
 - `/llms.txt` and `/openapi.json` document the operations. Unknown API paths return JSON 404.
 
@@ -68,6 +68,8 @@ ZIPs can include SVG/PNG previews, an offline HTML gallery, and chart data under
 `visualizations/`, with omissions in `visualizations/manifest.json`. Preview
 rendering uses the WASM and font assets shipped with each build, not a browser
 or external rendering service.
+Self-contained HTML exports inline supported figures and the offline download
+controls; they do not fetch or embed attachment files.
 
 The service sets `Cache-Control: no-store`, writes no body or request-detail logs,
 and uses no database, export store, or disk cache. Parsing and ZIP construction

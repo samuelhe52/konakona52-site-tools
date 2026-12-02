@@ -77,6 +77,8 @@ export type CopySet = {
     summary: string
     downloadMarkdown: string
     downloadBundle: string
+    downloadHtml: string
+    htmlFailed: string
     bundling: string
     bundleReady: string
     bundlePartial: string
@@ -105,7 +107,7 @@ const COPY: Record<Locale, CopySet> = {
       toolTitle: 'UESTC 工具',
       toolDescription: '让你的成电生活轻松一点。',
       chatgptShareTitle: 'ChatGPT 分享导出',
-      chatgptShareDescription: '将公开分享对话导出为 Markdown。',
+      chatgptShareDescription: '将公开分享对话导出为 Markdown、HTML 或 ZIP。',
       markdownTitle: 'Markdown 在线预览',
       markdownDescription: '粘贴或导入 Markdown 文件并预览。',
       moreComing: '更多工具开发中。',
@@ -165,7 +167,7 @@ const COPY: Record<Locale, CopySet> = {
     },
     share: {
       title: 'ChatGPT 分享导出',
-      description: '将公开 ChatGPT 分享链接导出为 Markdown 或 ZIP。',
+      description: '将公开 ChatGPT 分享链接导出为 Markdown、独立 HTML 或 ZIP。',
       privacy: '为绕过浏览器的跨域限制，分享链接会被发送到本站代理以获取 HTML。代理不存储、记录或保留链接和对话内容；解析与文件导出始终在你的浏览器中完成。你也可以直接上传已保存的 HTML，避免将对话发送到代理。',
       urlLabel: 'ChatGPT 分享链接',
       fetch: '获取并解析',
@@ -178,6 +180,8 @@ const COPY: Record<Locale, CopySet> = {
       summary: '{messages} 条消息 · {attachments} 个文件引用',
       downloadMarkdown: '下载 Markdown',
       downloadBundle: '下载 ZIP',
+      downloadHtml: '下载 HTML',
+      htmlFailed: '无法生成 HTML。',
       bundling: '正在打包…',
       bundleReady: 'ZIP 已准备好。',
       bundlePartial: '{count} 项内容未完整包含，详见 ZIP 内清单。',
@@ -204,7 +208,7 @@ const COPY: Record<Locale, CopySet> = {
       toolTitle: 'UESTC Tools',
       toolDescription: 'Make your life at UESTC a little easier.',
       chatgptShareTitle: 'ChatGPT Share Export',
-      chatgptShareDescription: 'Export a public shared chat to Markdown.',
+      chatgptShareDescription: 'Export a public shared chat as Markdown, HTML, or ZIP.',
       markdownTitle: 'Markdown Viewer',
       markdownDescription: 'Paste or import a Markdown file and preview it.',
       moreComing: 'More tools coming.',
@@ -264,7 +268,7 @@ const COPY: Record<Locale, CopySet> = {
     },
     share: {
       title: 'ChatGPT Share Export',
-      description: 'Export a public ChatGPT shared conversation as Markdown or a ZIP.',
+      description: 'Export a public ChatGPT shared conversation as Markdown, self-contained HTML, or ZIP.',
       privacy: 'To work around browser cross-origin restrictions, your share link is sent to our proxy to retrieve its HTML. The proxy does not store, log, or retain the link or conversation content; parsing and file export remain in your browser. You can also upload saved HTML directly to avoid sending chats to our proxy.',
       urlLabel: 'ChatGPT shared link',
       fetch: 'Fetch and export',
@@ -277,6 +281,8 @@ const COPY: Record<Locale, CopySet> = {
       summary: '{messages} messages · {attachments} file reference(s)',
       downloadMarkdown: 'Download Markdown',
       downloadBundle: 'Download ZIP',
+      downloadHtml: 'Download HTML',
+      htmlFailed: 'Could not create the HTML file.',
       bundling: 'Building ZIP…',
       bundleReady: 'ZIP is ready.',
       bundlePartial: '{count} export item(s) are incomplete; see the manifests in the ZIP.',
