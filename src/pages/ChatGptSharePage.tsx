@@ -13,7 +13,6 @@ import {
 } from '../lib/chatgptShare'
 import { downloadBlob, safeFilename } from '../lib/downloads'
 import { bundleConversation, MAX_ATTACHMENT_BYTES } from '../lib/chatgptBundle'
-import { htmlFor } from '../lib/chatgptHtml'
 
 type State = 'idle' | 'fetching' | 'ready' | 'error' | 'bundling'
 
@@ -106,9 +105,10 @@ export function ChatGptSharePage() {
     )
   }
 
-  function downloadHtml() {
+  async function downloadHtml() {
     if (!conversation) return
     try {
+      const { htmlFor } = await import('../lib/chatgptHtml')
       downloadBlob(
         new Blob([htmlFor(conversation)], { type: 'text/html;charset=utf-8' }),
         `${safeFilename(conversation.title)}.html`,
