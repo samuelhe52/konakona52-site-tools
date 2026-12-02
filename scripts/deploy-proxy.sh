@@ -27,6 +27,7 @@ main() {
     sudo install -m 644 -o root -g root /tmp/konakona52-chatgpt-share-proxy/assets/* '${REMOTE_PROXY_DIR}/assets/'
     sudo install -m 755 -o root -g root /tmp/konakona52-chatgpt-share-proxy/index.mjs '${REMOTE_PROXY_DIR}/index.mjs'
     sudo install -m 644 -o root -g root /tmp/konakona52-chatgpt-share-proxy/html-export.mjs '${REMOTE_PROXY_DIR}/html-export.mjs'
+    sudo install -m 644 -o root -g root /tmp/konakona52-chatgpt-share-proxy/zip-visualizations.mjs '${REMOTE_PROXY_DIR}/zip-visualizations.mjs'
     sudo install -m 644 -o root -g root /tmp/konakona-chatgpt-share-proxy.service /etc/systemd/system/konakona-chatgpt-share-proxy.service
     sudo install -m 644 -o root -g root /tmp/konakona-rate-limits.conf /etc/nginx/conf.d/konakona-rate-limits.conf
     sudo install -m 644 -o root -g root /tmp/tools.konakona52.com.conf /etc/nginx/sites-available/tools.konakona52.com.conf
