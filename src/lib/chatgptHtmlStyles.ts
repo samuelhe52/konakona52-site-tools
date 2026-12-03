@@ -88,6 +88,11 @@ main{width:min(100%,57rem);margin:auto;padding:0 clamp(16px,4.7vw,44px) 64px;ove
 .turn-content code:not(.export-figure *){font:85% ui-monospace,monospace}
 .turn-content :where(:not(pre)>code):not(.export-figure *){background:var(--field);border-radius:4px;padding:.12em .3em}
 .turn-content blockquote:not(.export-figure *){margin-inline:0;padding-left:13px;border-left:3px solid var(--strong-border);color:var(--muted)}
+.widget-omission{margin-block:24px;padding:16px 20px;border:1px solid var(--warning);border-radius:10px;background:color-mix(in srgb,var(--warning) 10%,var(--surface));color:var(--ink);scroll-margin-top:24px}
+.widget-omission p{margin:0}
+.widget-omission p:first-child{margin-bottom:4px;color:var(--warning);font-size:1.125rem}
+.widget-omission a{display:inline-flex;align-items:center;min-height:44px;margin-top:12px;padding:4px 12px;border:1px solid var(--warning);border-radius:6px;background:var(--surface);color:var(--ink);font-weight:600;text-decoration:none}
+.widget-omission a:hover{text-decoration:underline}
 .turn-content hr:not(.export-figure *),.footnotes{border:0;border-top:1px solid var(--border)}
 .footnotes{font-size:.9em}.turn-content .task-list-item{list-style:none}.turn-content .task-list-item input{margin-inline-end:.5em}
 .table-scroll{overflow:auto}.table-scroll table{border-collapse:collapse}.table-scroll :is(th,td){border:1px solid var(--border);padding:5px 10px}

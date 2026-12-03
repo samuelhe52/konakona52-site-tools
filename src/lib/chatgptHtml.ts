@@ -7,6 +7,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import html2canvasScript from 'html2canvas/dist/html2canvas.min.js?raw'
+import { INTERACTIVE_PLACEHOLDER } from './chatgptDilMarkdown'
 import { FIGURE_CSS, FIGURE_SCRIPT } from './chatgptFigure'
 import runtimeScript from './chatgptHtmlRuntime.js?raw'
 import { EXPORT_PAGE_CSS, EXPORT_THEME_CSS, EXPORT_THEME_SCRIPT } from './chatgptHtmlStyles'
@@ -71,9 +72,10 @@ function figureSection(figure: CollectedFigure) {
   )
 }
 
-function turnContent(text: string, figures: readonly CollectedFigure[], index: number) {
+function turnContent(text: string, figures: readonly CollectedFigure[], index: number, source?: string) {
   const normalized = normalizeMathDelimiters(text)
   const prefix = `turn-${index + 1}-`
+  let widgetOmissions = 0
   const components: Components = {
     ...markdownComponents,
     a: ({ node: _node, href, 'aria-describedby': description, ...props }) => href
@@ -83,6 +85,16 @@ function turnContent(text: string, figures: readonly CollectedFigure[], index: n
         ...(!href.startsWith('#') && { target: '_blank', rel: 'noopener noreferrer' }),
       })
       : h('span', null, props.children),
+    blockquote: ({ node, ...props }) => {
+      const start = node?.position?.start.offset
+      const end = node?.position?.end.offset
+      if (start === undefined || end !== start + INTERACTIVE_PLACEHOLDER.length ||
+          !normalized.startsWith(INTERACTIVE_PLACEHOLDER, start)) return h('blockquote', props)
+      return h('aside', { id: `widget-omission-${index + 1}-${++widgetOmissions}`, className: 'widget-omission', role: 'note' },
+        props.children,
+        source ? h('a', { href: source, target: '_blank', rel: 'noopener noreferrer' }, 'Open original chat') : null,
+      )
+    },
     h2: ({ node: _node, id, ...props }) => h('h2', { ...props, id: id === 'footnote-label' ? `${prefix}footnote-label` : id }),
   }
   const rehypePlugins: NonNullable<MarkdownOptions['rehypePlugins']> = [[rehypeSanitize, markdownSchema]]
@@ -319,7 +331,7 @@ export function htmlFor(conversation: SharedConversation, signal?: AbortSignal):
     ),
     conversation.messages.map((message, index) => h('article', { key: index, className: `turn turn-${message.role}`, id: `turn-${index + 1}` },
       h('h2', { className: 'turn-role' }, message.role === 'user' ? 'User' : 'Assistant'),
-      h('div', { className: 'turn-content' }, turnContent(message.text, byMessage.get(index) ?? [], index)),
+      h('div', { className: 'turn-content' }, turnContent(message.text, byMessage.get(index) ?? [], index, source)),
       attachmentsFor(message),
     )),
   ))

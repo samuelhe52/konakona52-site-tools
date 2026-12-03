@@ -43,6 +43,8 @@ The HTML file keeps the conversation and supported figures together. It follows
 the system theme by default and offers Light and Dark overrides. Open it
 offline to interact with figures, save individual PNGs, or download the
 visualizations with or without Markdown. Original attachments are not embedded.
+Unsupported interactive widgets with an incomplete Markdown fallback are marked
+in place. Open the original ChatGPT conversation to use those widgets.
 
 A ZIP contains `conversation.md`, `attachment-manifest.json`, and retrievable
 public files. Supported conversation visualizations are embedded in the Markdown

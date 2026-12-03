@@ -1,4 +1,4 @@
-import { parseDil, type DilChild, type DilNode } from './chatgptDil'
+import { readDil, type DilChild, type DilNode } from './chatgptDil'
 import { FIGURE_CSS, FIGURE_SCRIPT, renderFigure, type RenderedFigure } from './chatgptFigure'
 import { createFigureSnapshots, type FigureSnapshots, type LoadSnapshotAsset } from './chatgptSnapshot'
 import type { MarkdownFigure, SharedMessage } from './chatgptShare'
@@ -59,15 +59,8 @@ function extract(source: Record<string, unknown>) {
   const references: unknown[] = Array.isArray(source.references) ? source.references.slice(0, 128) : []
   const widgets = record(dil?.clientDefinedWidgets)
   const seen = new Set<number>()
-  let unsupported = false
-  let nodes: DilChild[] = []
-  if (dil) {
-    if (dil.renderer === 'dil-v2' && typeof dil.code === 'string') {
-      ({ nodes, unsupported } = parseDil(dil.code, record(dil.constants) ?? {}))
-    } else {
-      unsupported = true
-    }
-  }
+  const parsed = dil && readDil(dil)
+  let unsupported = parsed?.unsupported ?? false
   function widget(index: number): DilNode | undefined {
     const ref = record(record(references[index])?.data)
     if (ref?.type !== 'client_defined_widget') return
@@ -91,15 +84,19 @@ function extract(source: Record<string, unknown>) {
       unsupported = true
       return { tag: 'fragment', props: {}, children: [] }
     }
+    // Parsed nodes are shared with the Markdown recovery pass.
+    let children: DilChild[] | undefined
     for (const [index, child] of node.children.entries()) {
-      if (isNode(child)) node.children[index] = resolve(child)
+      if (!isNode(child)) continue
+      const resolved = resolve(child)
+      if (resolved !== child) (children ??= node.children.slice())[index] = resolved
     }
-    return node
+    return children ? { ...node, children } : node
   }
   const groups = []
   let previous: string | undefined
   let heading: string | undefined
-  for (const child of nodes) {
+  for (const child of parsed?.nodes ?? []) {
     if (!isNode(child)) continue
     const node = resolve(child)
     const found = signals(node)

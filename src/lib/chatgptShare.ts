@@ -1,3 +1,4 @@
+import { patchDilMarkdown } from './chatgptDilMarkdown'
 import { parseMarkdown } from './markdown'
 
 export type ShareAttachment = {
@@ -289,16 +290,23 @@ function parseCurrentConversation(html: string, sourceUrl: string): SharedConver
   const rows = currentTranscriptRows(html)
 
   const messages: SharedMessage[] = []
+  let recoveryUnits = 0
   conversation.messages.forEach((message, index) => {
     if (!isRecord(message) || (message.role !== 'user' && message.role !== 'assistant') || typeof message.content !== 'string') return
     const role = message.role
-    const text = cleanText(message.content)
     const row = rows.get(asString(message.id) ?? '')
     const frame = isRecord(row?.frame) ? row.frame : undefined
     const source = role === 'assistant' && isRecord(row?.source) ? row.source : undefined
     const visualizationSource = source && (source.dil || Array.isArray(source.references))
       ? { dil: source.dil, references: source.references }
       : undefined
+    const original = cleanText(message.content)
+    let text = original
+    const dil = isRecord(source?.dil) ? source.dil : undefined
+    if (dil?.renderer === 'dil-v2' && typeof dil.code === 'string') {
+      recoveryUnits += dil.code.length + original.length
+      if (recoveryUnits <= 1024 * 1024) text = patchDilMarkdown(original, dil)
+    }
     let uploads = collectAttachments([message.attachments, message.files, frame?.attachments, frame?.fileAttachments], index)
     // Public shares mask uploads: the page keeps only a count (`maskedUploads`) and a
     // placeholder name, never the original filename.
@@ -313,7 +321,7 @@ function parseCurrentConversation(html: string, sourceUrl: string): SharedConver
     }
     const attachments = [
       ...uploads,
-      ...(role === 'assistant' ? generatedArtifactsFor(text, index) : []),
+      ...(role === 'assistant' ? generatedArtifactsFor(original, index) : []),
     ]
     if (text || attachments.length > 0 || visualizationSource) messages.push({ role, text, attachments, visualizationSource })
   })

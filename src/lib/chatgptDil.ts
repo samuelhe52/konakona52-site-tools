@@ -14,7 +14,7 @@ const LIMIT = {
   ast: 20_000,
   depth: 96,
   collection: 1_024,
-  map: 128,
+  iterations: 128,
   work: 60_000,
   output: 30_000,
   string: 32_000,
@@ -198,7 +198,7 @@ class Interpreter {
       }
       case 'Identifier': {
         const source = owner(scope, node.name)
-        if (!source) return this.fail()
+        if (!source) return node.name === 'undefined' ? undefined : this.fail()
         const value = source.values.get(node.name)
         return value === skipped ? this.fail() : value
       }
@@ -364,6 +364,15 @@ class Interpreter {
     if (callee.type !== 'MemberExpression' || callee.computed || callee.optional || callee.object.type === 'Super' ||
         callee.property.type !== 'Identifier') return this.fail()
     const method = callee.property.name
+    if (method === 'from' && memberName(callee, 'Array', scope) === method && args.length === 1 && first.type !== 'SpreadElement') {
+      const source = this.evaluate(first, scope)
+      if (!(source instanceof Map)) return this.fail()
+      const length = source.get('length')
+      if (typeof length !== 'number' || !Number.isInteger(length) || length < 0) return this.fail()
+      if (length > LIMIT.iterations) throw new RangeError('DIL array iteration limit')
+      this.step(length)
+      return Array.from({ length }, (_, index) => source.get(String(index)))
+    }
     if ((method === 'max' || method === 'min') && memberName(callee, 'Math', scope) === method) {
       let result = method === 'max' ? -Infinity : Infinity
       for (const arg of args) {
@@ -386,7 +395,7 @@ class Interpreter {
     if (method !== 'map' && method !== 'startsWith' && method !== 'toFixed' && method !== 'toLocaleString') return this.fail()
     const receiver = this.evaluate(callee.object, scope)
     if (method === 'map' && Array.isArray(receiver) && args.length === 1 && first.type === 'ArrowFunctionExpression') {
-      if (receiver.length > LIMIT.map) throw new RangeError('DIL map limit')
+      if (receiver.length > LIMIT.iterations) throw new RangeError('DIL array iteration limit')
       if (!this.lambdaParameters(first, 3)) return this.fail()
       return receiver.map((value, index) => this.lambda(first, scope, [value, index, receiver]))
     }
@@ -472,8 +481,8 @@ class Interpreter {
       this.fail()
       return
     }
-    const state: State = { op: 'state', key, value }
     this.stateKeys.add(key)
+    const state: State = { op: 'state', key, value }
     scope.values.set(current.name, state)
     scope.values.set(setter.name, { setter: state })
   }
@@ -594,8 +603,11 @@ class Interpreter {
   }
 }
 
-export function parseDil(code: string, constants: Record<string, unknown>): { nodes: DilChild[]; unsupported: boolean } {
-  if (typeof code !== 'string' || code.length > LIMIT.source) return { nodes: [], unsupported: true }
+type ParsedDil = { nodes: DilChild[]; unsupported: boolean }
+const parsedSources = new WeakMap<object, ParsedDil>()
+
+function parseDil(code: string, constants: Record<string, unknown>): ParsedDil {
+  if (code.length > LIMIT.source) return { nodes: [], unsupported: true }
   try {
     let tokens = 0
     const program = parse(code, {
@@ -609,4 +621,15 @@ export function parseDil(code: string, constants: Record<string, unknown>): { no
   } catch {
     return { nodes: [], unsupported: true }
   }
+}
+
+export function readDil(source: Record<string, unknown>): ParsedDil {
+  const cached = parsedSources.get(source)
+  if (cached) return cached
+  const { code, constants, renderer } = source
+  const parsed = renderer === 'dil-v2' && typeof code === 'string'
+    ? parseDil(code, constants && typeof constants === 'object' && !Array.isArray(constants) ? constants as Record<string, unknown> : {})
+    : { nodes: [], unsupported: true }
+  parsedSources.set(source, parsed)
+  return parsed
 }
